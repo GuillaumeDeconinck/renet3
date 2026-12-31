@@ -3,6 +3,11 @@
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
+> [!WARNING]
+> **Status: in development and being tested.** This project is developed with
+> the help of AI. It is provided as is, without any guarantee. Review and test
+> it yourself before relying on it.
+
 Renet3 is an independent fork of [Renet2](https://github.com/UkoeHB/renet2),
 which is itself a fork of [Renet](https://github.com/lucaspoffo/renet). It is
 maintained for the needs of its maintainer's games, with the aim of fixing
@@ -13,24 +18,24 @@ The Bevy integrations and demo were removed because this fork currently targets
 a Unity project using a native Rust plugin. If the repository gains traction,
 Bevy support could be added back based on community interest.
 
-This fork has not yet incorporated the fixes identified during its initial
-review. In particular, review the networking code before exposing a server to
-untrusted clients.
-
 The repository pins Rust 1.101.0, and its packages require Rust 1.101 or newer.
 The pin applies when working in this checkout; downstream projects choose their
 own toolchain and must meet the packages' minimum Rust version.
 
 ## Using the fork
 
-To use the core and UDP transport
-from this repository, add them to your game's `Cargo.toml`, pinning both to
-the same reviewed commit:
+The crates are not published on crates.io. To use the core and UDP transport
+from this repository, add them to your game's `Cargo.toml`, with the same tag
+for both:
 
 ```toml
-renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
-renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.1" }
+renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.1" }
 ```
+
+Use the same tag for your clients, servers and any service that issues connect
+tokens, since versions can have incompatible protocols. See the
+[changelog](CHANGELOG.md) for breaking changes.
 
 ### Dependency updates
 
@@ -72,6 +77,8 @@ or the [Apache License, Version 2.0](LICENSE-APACHE), at your option. The
 original copyright notices and project history are retained. Dependencies and
 assets may have their own licenses.
 
+## Features
+
 Renet3 is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
 
 Provides the following features:
@@ -81,7 +88,7 @@ Provides the following features:
     - ReliableOrdered: guarantee of message delivery and order
     - ReliableUnordered: guarantee of message delivery but not order
     - Unreliable: no guarantee of message delivery or order
-- Packet fragmention and reassembly
+- Packet fragmentation and reassembly
 - Authentication and encryption using [renetcode3](https://github.com/GuillaumeDeconinck/renet3/tree/main/renetcode3)
     - The underlying data transport/socket can be customized. Both unencrypted (e.g. UDP/in-memory) and encrypted (e.g. WebTransport/WebSocket) data transports are supported.
     - The `renetcode3` transport layer can be replaced with a custom one (e.g. `renet3_steam` has Stream transports that integrate with the message channel layer from `renet3`).
@@ -92,7 +99,7 @@ Provides the following features:
 
 ### `netcode` protocol changes
 
-Extended the original [netcode](https://github.com/networkprotocol/netcode) protocol with:
+Extended the original [netcode](https://github.com/mas-bandwidth/netcode) protocol, version 1.03, with:
 
 - Optional packet encryption. This supports data transports that do their own encryption.
 - Optional transport reliability. This supports data transports that are automatically reliable.
@@ -100,17 +107,17 @@ Extended the original [netcode](https://github.com/networkprotocol/netcode) prot
 
 See `renetcode3/NETCODE_EXTENSIONS.md`.
 
-### Features
+### Additional features
 
 - Built-in data transports: UDP, memory channels, WebTransport, WebSockets.
-    - See `src/examples` for a fully cross-platform demo.
+    - See [`examples`](examples) for a fully cross-platform demo.
 - New `renet3_setup` crate for setting up cross-platform servers and clients.
 
 ### Improvements
 
 - Reworked the reliability layer's ack protocol to reduce bandwidth. See `ConnectionConfig::ack_config`.
 - Bandwidth and performance optimizations.
-- Fixed security issues: [GHSA-v29p-3vj4-vg4f](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-v29p-3vj4-vg4f), [GHSA-3x95-24j9-7448](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-3x95-24j9-7448).
+- Fixed security issues: [GHSA-v29p-3vj4-vg4f](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-v29p-3vj4-vg4f), [GHSA-3x95-24j9-7448](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-3x95-24j9-7448), [GHSA-8mrq-q9c6-h23v](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-8mrq-q9c6-h23v).
 
 
 ## Building docs
@@ -165,19 +172,29 @@ let channel_config = ChannelConfig {
 
 Renet3 aims to have a simple API that is easy to integrate with any code base. Poll for new messages at the start of a frame with `update`. Call `send_packets` from the transport layer to send packets to the client/server.
 
+These examples use `Unsecure` authentication, which is only suitable for development: connections are not protected, and clients choose their own id. In production, use `ServerAuthentication::Secure` with a private key, and have your backend send a new `ConnectToken` to the client for each connection attempt.
+
 ### Server
 
 ```rust
+use renet3::{ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
+use renet3_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
+    time::{Duration, SystemTime},
+};
+
 let mut server = RenetServer::new(ConnectionConfig::test());
 
 // Setup transport layer
 const SERVER_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 5000);
 let socket: UdpSocket = UdpSocket::bind(SERVER_ADDR).unwrap();
-let server_config = ServerConfig {
+let server_config = ServerSetupConfig {
     current_time: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap(),
+    max_token_lifetime: 300, // Must match the lifetime of connect tokens in seconds
     max_clients: 64,
     protocol_id: 0,
-    public_addresses: vec![vec![SERVER_ADDR]],
+    socket_addresses: vec![vec![SERVER_ADDR]],
     authentication: ServerAuthentication::Unsecure
 };
 let mut transport = NetcodeServerTransport::new(server_config, NativeSocket::new(socket).unwrap()).unwrap();
@@ -188,8 +205,12 @@ loop {
 
     // Receive new messages and update clients
     server.update(delta_time);
-    transport.update(delta_time, &mut server)?;
-    
+    if let Err(errors) = transport.update(delta_time, &mut server) {
+        for error in errors {
+            eprintln!("Transport error: {error}");
+        }
+    }
+
     // Check for client connections/disconnections
     while let Some(event) = server.get_event() {
         match event {
@@ -209,7 +230,7 @@ loop {
             // Handle received message
         }
     }
-    
+
     // Send a text message for all clients
     server.broadcast_message(DefaultChannel::ReliableOrdered, "server message");
 
@@ -230,10 +251,17 @@ loop {
 ### Client
 
 ```rust
+use renet3::{ConnectionConfig, DefaultChannel, RenetClient};
+use renet3_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
+use std::{
+    net::{SocketAddr, UdpSocket},
+    time::{Duration, SystemTime},
+};
+
 let mut client = RenetClient::new(ConnectionConfig::test(), false);
 
 // Setup transport layer
-const server_addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+let server_addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
 let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
 let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
 let authentication = ClientAuthentication::Unsecure {
@@ -251,8 +279,11 @@ loop {
     let delta_time = Duration::from_millis(16);
     // Receive new messages and update client
     client.update(delta_time);
-    transport.update(delta_time, &mut client).unwrap();
-    
+    if let Err(error) = transport.update(delta_time, &mut client) {
+        eprintln!("Disconnected: {error}");
+        break;
+    }
+
     if client.is_connected() {
         // Receive message from server
         while let Some(message) = client.receive_message(DefaultChannel::ReliableOrdered) {
@@ -264,17 +295,19 @@ loop {
     }
  
     // Send packets to server using the transport layer
-    transport.send_packets(&mut client)?;
-    
+    if let Err(error) = transport.send_packets(&mut client) {
+        eprintln!("Disconnected: {error}");
+        break;
+    }
+
     std::thread::sleep(delta_time); // Running at 60hz
 }
 ```
 
 ## Demos
 
-You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples) for basic usage of the library. Usage:
+You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples) for basic usage of the library. Usage, from the root of the repository:
 
-- `cd renet3`
 - Server: `cargo run --example echo_native -- server 5000`
 - Client: `cargo run --example echo_native -- client 127.0.0.1:5000 CoolNickName`
 

@@ -1,6 +1,4 @@
 # Renet Visualizer
-[![Latest version](https://img.shields.io/crates/v/renet3_visualizer.svg)](https://crates.io/crates/renet3_visualizer)
-[![Documentation](https://docs.rs/renet3_visualizer/badge.svg)](https://docs.rs/renet3_visualizer)
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
