@@ -1167,6 +1167,7 @@ impl RenetClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::packet::SLICE_SIZE;
 
     #[test]
     fn pending_acks() {
@@ -1400,5 +1401,62 @@ mod tests {
                 assert_eq!(c1.pending_acks.iter().map(|r| r.end - r.start).sum::<u64>(), 1); // Ack w/ sequence 2
             }
         }
+    }
+
+    /// Sends `messages` on a reliable channel over an ordered reliable transport and returns the received messages.
+    ///
+    /// Another channel with a higher priority also sends one byte per tick if `competing_traffic` is set.
+    fn exchange_over_ordered_substrate(available_bytes_per_tick: u64, messages: &[Bytes], competing_traffic: bool) -> Vec<Bytes> {
+        let mut config = ConnectionConfig::test();
+        config.available_bytes_per_tick = available_bytes_per_tick;
+        let mut sender = RenetClient::new(config.clone(), true);
+        let mut receiver = RenetClient::new_from_server(config, true);
+        sender.set_connected();
+        receiver.set_connected();
+
+        for message in messages {
+            sender.send_message(DefaultChannel::ReliableOrdered, message.clone());
+        }
+
+        let mut received = Vec::new();
+        for _ in 0..100 {
+            sender.update(Duration::from_millis(16));
+            receiver.update(Duration::from_millis(16));
+            if competing_traffic {
+                sender.send_message(DefaultChannel::Unreliable, Bytes::from_static(&[1]));
+            }
+            for packet in sender.get_packets_to_send() {
+                receiver.process_packet(packet);
+            }
+            while let Some(message) = receiver.receive_message(DefaultChannel::ReliableOrdered) {
+                received.push(message);
+            }
+        }
+        received
+    }
+
+    fn assert_received(received: &[Bytes], expected: &[Bytes]) {
+        let lens = |messages: &[Bytes]| messages.iter().map(|m| m.len()).collect::<Vec<_>>();
+        assert_eq!(lens(received), lens(expected));
+        assert!(received == expected);
+    }
+
+    #[test]
+    fn ordered_substrate_message_above_tick_budget_is_delivered_in_order() {
+        let messages = [
+            Bytes::from_static(b"before"),
+            Bytes::from(vec![7; 10 * SLICE_SIZE + 1]),
+            Bytes::from_static(b"after"),
+        ];
+        let received = exchange_over_ordered_substrate(3 * SLICE_SIZE as u64, &messages, false);
+        assert_received(&received, &messages);
+    }
+
+    /// A message that fits the budget must not be delayed forever if another channel uses part of the budget every tick.
+    #[test]
+    fn ordered_substrate_message_is_not_starved_by_other_channels() {
+        let messages = [Bytes::from(vec![7; 3 * SLICE_SIZE]), Bytes::from_static(b"after")];
+        let received = exchange_over_ordered_substrate(3 * SLICE_SIZE as u64, &messages, true);
+        assert_received(&received, &messages);
     }
 }
