@@ -3,13 +3,12 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - ".gitignore"
-      - ".github/dependabot.yml"
+  # No path filters: a required check that never starts would block merging.
   pull_request:
-    paths-ignore:
-      - ".gitignore"
-      - ".github/dependabot.yml"
+# A new push to a pull request replaces its older run. Runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
 permissions:
@@ -31,6 +30,9 @@ jobs:
 
       - name: Cache crates
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test
         run: |
@@ -56,6 +58,9 @@ jobs:
 
       - name: Cache crates
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test native networking
         run: cargo test --locked -p renet3 -p renetcode3 -p renet3_netcode
@@ -76,9 +81,39 @@ jobs:
 
       - name: Cache crates
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+  # The browser client is outside the root workspace, so no other job builds it.
+  wasm:
+    name: WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache crates
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: examples/echo_client_wasm
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check browser client
+        working-directory: examples/echo_client_wasm
+        run: cargo check --locked --target wasm32-unknown-unknown
 
   format:
     name: Format
@@ -90,7 +125,18 @@ jobs:
           persist-credentials: false
 
       - name: Install Taplo
-        run: cargo install --locked --version 0.10.0 taplo-cli
+        env:
+          TAPLO_VERSION: 0.10.0
+          TAPLO_SHA256: 8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156
+        run: |
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/taplo.gz" \
+            "https://github.com/tamasfe/taplo/releases/download/$TAPLO_VERSION/taplo-linux-x86_64.gz"
+          echo "$TAPLO_SHA256  $RUNNER_TEMP/taplo.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          gunzip --stdout "$RUNNER_TEMP/taplo.gz" > "$RUNNER_TEMP/bin/taplo"
+          chmod +x "$RUNNER_TEMP/bin/taplo"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Format
         run: |
