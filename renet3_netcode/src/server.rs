@@ -7,6 +7,9 @@ use renet3::{ClientId, DisconnectReason, RenetServer};
 
 use super::{NetcodeTransportError, ServerSocket};
 
+/// Windows error for received datagrams that are larger than the buffer. The datagram is discarded.
+const WSAEMSGSIZE: i32 = 10040;
+
 /// Config for setting up a [`NetcodeServerTransport`].
 ///
 /// Will be converted to a [`ServerConfig`].
@@ -191,6 +194,7 @@ impl NetcodeServerTransport {
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(ref e) if e.kind() == io::ErrorKind::Interrupted => break,
                     Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                    Err(ref e) if e.raw_os_error() == Some(WSAEMSGSIZE) => continue,
                     Err(e) => {
                         transport_errors.push(e.into());
                         break;
@@ -450,7 +454,7 @@ mod tests {
 
     #[derive(Debug)]
     struct ErrorThenWouldBlockSocket {
-        error: io::ErrorKind,
+        error: Option<io::Error>,
         receive_calls: Arc<AtomicUsize>,
         addr: SocketAddr,
     }
@@ -483,11 +487,8 @@ mod tests {
         fn preupdate(&mut self) {}
 
         fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                Err(self.error.into())
-            } else {
-                Err(io::ErrorKind::WouldBlock.into())
-            }
+            self.receive_calls.fetch_add(1, Ordering::Relaxed);
+            Err(self.error.take().unwrap_or_else(|| io::ErrorKind::WouldBlock.into()))
         }
 
         fn postupdate(&mut self) {}
@@ -498,12 +499,12 @@ mod tests {
     }
 
     /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
-    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
+    fn update_with_socket_error(error: io::Error) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
         const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
         let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
         let receive_calls = Arc::new(AtomicUsize::new(0));
         let socket = ErrorThenWouldBlockSocket {
-            error,
+            error: Some(error),
             receive_calls: Arc::clone(&receive_calls),
             addr,
         };
@@ -527,7 +528,7 @@ mod tests {
 
     #[test]
     fn stops_receiving_from_socket_after_nonrecoverable_error() {
-        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::Other);
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::Other.into());
         assert!(result.is_err());
         assert_eq!(receive_calls, 1);
     }
@@ -536,7 +537,16 @@ mod tests {
     /// receiving packets from other clients.
     #[test]
     fn keeps_receiving_from_socket_after_connection_reset() {
-        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset);
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset.into());
+        assert!(result.is_ok());
+        assert_eq!(receive_calls, 2);
+    }
+
+    /// Windows reports `WSAEMSGSIZE` for datagrams larger than the buffer, which anyone can send. It must not prevent
+    /// receiving packets from clients.
+    #[test]
+    fn keeps_receiving_from_socket_after_oversized_datagram() {
+        let (result, receive_calls) = update_with_socket_error(io::Error::from_raw_os_error(10040));
         assert!(result.is_ok());
         assert_eq!(receive_calls, 2);
     }
