@@ -40,6 +40,21 @@ lockfile entries are retained, and registries without publish timestamps cannot
 enforce the delay. Dependabot also waits three days for Cargo version updates;
 its security updates are exempt. Older Cargo versions ignore this setting.
 
+The root workspace commits `Cargo.lock` so CI and contributors use the same
+dependency versions. Review lockfile changes and run the security and CI checks
+when updating dependencies. If an urgent security fix is younger than three
+days, review its advisory and release, then select its version explicitly:
+
+```sh
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>
+```
+
+This override applies to the entire resolution, including transitive
+dependencies. Review every lockfile change and run the checks before merging.
+The committed lockfile preserves the reviewed versions through the cooldown.
+It does not control dependency versions in downstream games, which should
+maintain their own lockfiles and security-update process.
+
 Cargo does not apply this repository's configuration when a game uses Renet3
 as a dependency. To use the same policy in a game, add the following to the
 game's `.cargo/config.toml`:
