@@ -10,7 +10,7 @@ env_logger = "0.11"
 log = "0.4"
 tokio = { version = "1", features = ["full"] }
 url = "2.4"
-warp = "0.3"
+warp = { version = "0.4", features = ["server"] }
 
 renet3 = { path = "../../renet3", default-features = false }
 renet3_netcode = { path = "../../renet3_netcode", default-features = false, features = [
