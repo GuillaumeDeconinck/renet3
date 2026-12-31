@@ -673,12 +673,16 @@ impl ServerSocket for WebSocketServer {
             return Err(std::io::Error::from(ErrorKind::ConnectionAborted).into());
         };
 
-        // If the sender thread gets backed up because the client is unresponsive, then packets will be dropped.
         let data = Bytes::copy_from_slice(packet);
         match client_data.outgoing_sender.try_send(data) {
             Err(mpsc::error::TrySendError::Closed(_)) => return Err(std::io::Error::from(ErrorKind::ConnectionAborted).into()),
             Err(mpsc::error::TrySendError::Full(_)) => {
-                log::trace!("dropping packet for client {client_idx}; writer thread is backed up, client may be unresponsive");
+                // Disconnect the client instead of dropping the packet, since renet3 relies on this socket to deliver
+                // packets reliably. Abort the writer because it may never finish if the client stopped reading.
+                log::debug!("disconnecting client {client_idx}; writer thread is backed up, client may be unresponsive");
+                client_data.writer_handle.abort();
+                self.lost_clients.insert(client_idx);
+                return Err(std::io::Error::from(ErrorKind::ConnectionAborted).into());
             }
             Ok(()) => (),
         }
