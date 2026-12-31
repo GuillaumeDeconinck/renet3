@@ -238,6 +238,14 @@ impl ReceiveChannelUnreliable {
     }
 
     pub fn process_slice(&mut self, slice: Slice, current_time: Duration) -> Result<(), ChannelError> {
+        if self
+            .slices
+            .get(&slice.message_id)
+            .is_some_and(|constructor| constructor.num_slices != slice.num_slices)
+        {
+            return Err(ChannelError::InvalidSliceMessage);
+        }
+
         if !self.slices.contains_key(&slice.message_id) {
             let message_len = slice.num_slices * SLICE_SIZE;
             if self.memory_usage_bytes + message_len > self.max_memory_usage_bytes {
@@ -283,10 +291,6 @@ impl ReceiveChannelUnreliable {
             const DISCARD_AFTER: Duration = Duration::from_secs(3);
             if current_time - *last_received >= DISCARD_AFTER {
                 lost_messages.push(message_id);
-            } else {
-                // If the current message is not discarded, the next ones will not be discarded
-                // since all the next messages were sent after this one.
-                break;
             }
         }
 
@@ -437,6 +441,27 @@ mod tests {
     }
 
     #[test]
+    fn ordered_substrate_keeps_overflow_messages_in_order() {
+        let mut send = SendChannelUnreliable::new(0, 100, true);
+        for value in [1, 2, 3] {
+            send.send_message(Bytes::from(vec![value]));
+        }
+
+        let mut available_bytes = 1;
+        {
+            let packets = send.get_packets_to_send(&mut available_bytes);
+            assert_eq!(packets.len(), 1);
+        }
+
+        let mut available_bytes = 10;
+        let packets = send.get_packets_to_send(&mut available_bytes);
+        let Packet::SmallUnreliable { messages, .. } = &packets[0] else {
+            unreachable!();
+        };
+        assert_eq!(messages, &vec![Bytes::from_static(&[2]), Bytes::from_static(&[3])]);
+    }
+
+    #[test]
     fn small_packet_max_size() {
         let mut available_bytes = u64::MAX;
         let mut send = SendChannelUnreliable::new(0, usize::MAX, false);
@@ -458,5 +483,66 @@ mod tests {
             assert!(len < 1300);
             assert!(!acks_written);
         }
+    }
+}
+
+#[cfg(test)]
+mod fragment_count_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_fragment_count_mismatch_for_existing_message() {
+        let mut receive = ReceiveChannelUnreliable::new(0, 10_000);
+        let first = Slice {
+            message_id: 7,
+            slice_index: 0,
+            num_slices: 2,
+            payload: vec![0; SLICE_SIZE].into(),
+        };
+        receive.process_slice(first, Duration::ZERO).unwrap();
+
+        let mismatched = Slice {
+            message_id: 7,
+            slice_index: 1,
+            num_slices: 3,
+            payload: vec![1; SLICE_SIZE].into(),
+        };
+        assert_eq!(
+            receive.process_slice(mismatched, Duration::from_millis(1)),
+            Err(ChannelError::InvalidSliceMessage)
+        );
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+
+    #[test]
+    fn reclaims_expired_messages_after_a_recent_earlier_id() {
+        let mut receive = ReceiveChannelUnreliable::new(0, 10_000);
+        for (message_id, received_at) in [(1, Duration::from_secs(9)), (2, Duration::from_secs(1))] {
+            receive
+                .process_slice(
+                    Slice {
+                        message_id,
+                        slice_index: 0,
+                        num_slices: 2,
+                        payload: vec![0; SLICE_SIZE].into(),
+                    },
+                    received_at,
+                )
+                .unwrap();
+        }
+
+        receive.discard_incomplete_old_slices(Duration::from_secs(10));
+
+        assert!(!receive.slices.contains_key(&2));
+        assert!(!receive.slices_last_received.contains_key(&2));
+
+        // Only the expired message is discarded, and its reserved memory is released.
+        assert!(receive.slices.contains_key(&1));
+        assert!(receive.slices_last_received.contains_key(&1));
+        assert_eq!(receive.memory_usage_bytes, 2 * SLICE_SIZE);
     }
 }

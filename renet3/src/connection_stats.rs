@@ -63,6 +63,9 @@ impl ConnectionStats {
     }
 
     pub fn bytes_sent_per_second(&self, current_time: Duration) -> f64 {
+        if current_time.is_zero() {
+            return 0.0;
+        }
         let mut total_bytes: u64 = self.bytes_sent.iter().sum();
 
         if current_time < WINDOW {
@@ -76,6 +79,9 @@ impl ConnectionStats {
     }
 
     pub fn bytes_received_per_second(&self, current_time: Duration) -> f64 {
+        if current_time.is_zero() {
+            return 0.0;
+        }
         let mut total_bytes: u64 = self.bytes_received.iter().sum();
 
         if current_time < WINDOW {
@@ -143,6 +149,22 @@ mod tests {
         assert_eq!(window.packets_sent, [30; SIZE]);
         assert_eq!(window.bytes_sent, [300; SIZE]);
         assert_eq!(window.bytes_sent_per_second(current_time), 1000.);
+    }
+
+    #[test]
+    fn bandwidth_is_zero_when_no_time_has_elapsed() {
+        let stats = ConnectionStats::default();
+        assert_eq!(stats.bytes_sent_per_second(Duration::ZERO), 0.0);
+        assert_eq!(stats.bytes_received_per_second(Duration::ZERO), 0.0);
+    }
+
+    #[test]
+    fn bandwidth_is_zero_with_bytes_at_zero_elapsed_time() {
+        let mut stats = ConnectionStats::default();
+        stats.sent_packets(1, 100);
+        stats.received_packet(100);
+        assert_eq!(stats.bytes_sent_per_second(Duration::ZERO), 0.0);
+        assert_eq!(stats.bytes_received_per_second(Duration::ZERO), 0.0);
     }
 
     #[test]

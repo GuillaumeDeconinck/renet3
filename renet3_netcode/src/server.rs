@@ -44,9 +44,13 @@ pub struct NetcodeServerTransport {
     sockets: Vec<Box<dyn ServerSocket>>,
     netcode_server: NetcodeServer,
     buffer: [u8; NETCODE_MAX_PACKET_BYTES],
+    max_packets_per_update: usize,
 }
 
 impl NetcodeServerTransport {
+    /// Default for [`Self::set_max_packets_per_update`].
+    pub const DEFAULT_MAX_PACKETS_PER_UPDATE: usize = 256;
+
     /// Makes a new server transport that uses `netcode` for managing connections and data flow.
     pub fn new(server_config: ServerSetupConfig, socket: impl ServerSocket) -> Result<Self, std::io::Error> {
         Self::new_with_sockets(server_config, vec![BoxedSocket::new(socket)])
@@ -93,6 +97,7 @@ impl NetcodeServerTransport {
             sockets,
             netcode_server: NetcodeServer::new(server_config),
             buffer: [0; NETCODE_MAX_PACKET_BYTES],
+            max_packets_per_update: Self::DEFAULT_MAX_PACKETS_PER_UPDATE,
         })
     }
 
@@ -121,6 +126,19 @@ impl NetcodeServerTransport {
     /// return a higher value than [`NetcodeServerTransport::max_clients()`].
     pub fn set_max_clients(&mut self, max_clients: usize) {
         self.netcode_server.set_max_clients(max_clients);
+    }
+
+    /// Returns the maximum number of packets received from each socket per [`Self::update`].
+    pub fn max_packets_per_update(&self) -> usize {
+        self.max_packets_per_update
+    }
+
+    /// Sets the maximum number of packets received from each socket per [`Self::update`].
+    ///
+    /// The limit is shared by all clients of a socket. Remaining packets are left in the socket for the next update, so
+    /// raise this if the server has many clients or a low tick rate. Values below 1 are treated as 1.
+    pub fn set_max_packets_per_update(&mut self, max_packets: usize) {
+        self.max_packets_per_update = max_packets.max(1);
     }
 
     /// Returns current number of clients connected.
@@ -164,7 +182,7 @@ impl NetcodeServerTransport {
         for socket_id in 0..self.sockets.len() {
             self.sockets[socket_id].preupdate();
 
-            loop {
+            for _ in 0..self.max_packets_per_update {
                 match self.sockets[socket_id].try_recv(&mut self.buffer) {
                     Ok((len, addr)) => {
                         let server_result = self.netcode_server.process_packet(socket_id, addr, &mut self.buffer[..len]);
@@ -175,6 +193,7 @@ impl NetcodeServerTransport {
                     Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
                     Err(e) => {
                         transport_errors.push(e.into());
+                        break;
                     }
                 };
             }
@@ -324,5 +343,201 @@ fn handle_server_result(server_result: ServerResult, sockets: &mut [Box<dyn Serv
             }
             sockets[socket_id].disconnect(addr);
         }
+    }
+}
+
+#[cfg(test)]
+mod receive_budget_tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct PacketBatchSocket {
+        packets_remaining: usize,
+        packets_returned: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for PacketBatchSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.packets_remaining == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.packets_remaining -= 1;
+            self.packets_returned.fetch_add(1, Ordering::Relaxed);
+            Ok((0, self.addr))
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn receives_at_most_256_packets_per_socket_per_update() {
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let packets_returned = Arc::new(AtomicUsize::new(0));
+        let socket = PacketBatchSocket {
+            packets_remaining: 300,
+            packets_returned: Arc::clone(&packets_returned),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Unsecure,
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        transport.update(Duration::ZERO, &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 256);
+
+        transport.set_max_packets_per_update(10);
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 266);
+
+        transport.set_max_packets_per_update(256);
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct ErrorThenWouldBlockSocket {
+        error: io::ErrorKind,
+        receive_calls: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for ErrorThenWouldBlockSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(self.error.into())
+            } else {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
+    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
+        const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let receive_calls = Arc::new(AtomicUsize::new(0));
+        let socket = ErrorThenWouldBlockSocket {
+            error,
+            receive_calls: Arc::clone(&receive_calls),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        let result = transport.update(Duration::ZERO, &mut server);
+        (result, receive_calls.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn stops_receiving_from_socket_after_nonrecoverable_error() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::Other);
+        assert!(result.is_err());
+        assert_eq!(receive_calls, 1);
+    }
+
+    /// Windows reports `ConnectionReset` on a UDP socket when an earlier send reached a closed port. It must not prevent
+    /// receiving packets from other clients.
+    #[test]
+    fn keeps_receiving_from_socket_after_connection_reset() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset);
+        assert!(result.is_ok());
+        assert_eq!(receive_calls, 2);
     }
 }
