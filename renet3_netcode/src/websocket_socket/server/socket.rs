@@ -69,7 +69,7 @@ impl WebSocketServerConfig {
 struct WebSocketServerClient {
     client_id: u64,
     client_idx: u64,
-    incoming_receiver: crossbeam::channel::Receiver<Bytes>,
+    incoming_receiver: mpsc::Receiver<Bytes>,
     outgoing_sender: mpsc::Sender<Bytes>,
     reader_handle: tokio::task::JoinHandle<()>,
     writer_handle: tokio::task::JoinHandle<()>,
@@ -89,7 +89,7 @@ impl WebSocketServerClient {
         let (sink, stream) = socket.sink_err_into().err_into().split();
 
         // Setup reader.
-        let (sender, incoming_receiver) = crossbeam::channel::bounded::<Bytes>(256);
+        let (sender, incoming_receiver) = mpsc::channel::<Bytes>(256);
         let (reader_aborter, abort_receiver) = mpsc::unbounded_channel::<()>();
         let reader_handle = tokio::spawn(async move { WebSocketServer::reading_thread(stream, sender, abort_receiver).await });
 
@@ -372,7 +372,7 @@ impl WebSocketServer {
     /// Receives packets from a client.
     async fn reading_thread<R: StreamExt<Item = Result<tungstenite::Message, tungstenite::error::Error>> + Unpin + Send + 'static>(
         mut ws_reader: R,
-        sender: crossbeam::channel::Sender<Bytes>,
+        sender: mpsc::Sender<Bytes>,
         mut abort_receiver: mpsc::UnboundedReceiver<()>,
     ) {
         // We must have a keep-alive timer here to ensure pending clients cannot occupy client slots after
@@ -405,15 +405,8 @@ impl WebSocketServer {
                                 continue;
                             },
                         };
-                        match sender.try_send(Bytes::copy_from_slice(&data[..])) {
-                            Ok(_) => {},
-                            Err(err) => {
-                                if let crossbeam::channel::TrySendError::Disconnected(_) = err {
-                                    break;
-                                }
-                                log::trace!("The reading data could not be sent because the channel is currently full and sending \
-                                    would require blocking.");
-                            }
+                        if sender.send(Bytes::copy_from_slice(&data[..])).await.is_err() {
+                            break;
                         }
                     },
                     Err(err) => {
@@ -603,7 +596,7 @@ impl ServerSocket for WebSocketServer {
         // Search for the next-available message from accepted connections.
         let start_index = self.recv_index;
         let end_index = self.client_iterator.load(Ordering::Relaxed);
-        for (client_idx, client_data) in self.clients.range((Included(&start_index), Excluded(&end_index))) {
+        for (client_idx, client_data) in self.clients.range_mut((Included(&start_index), Excluded(&end_index))) {
             // Try to get a message from this client.
             if let Ok(packet) = client_data.incoming_receiver.try_recv() {
                 if packet.len() > buffer.len() {
@@ -776,7 +769,7 @@ mod tests {
     fn backpressures_instead_of_dropping_when_incoming_queue_fills() {
         const NUM_PACKETS: u16 = 257;
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let (sender, receiver) = crossbeam::channel::bounded(256);
+        let (sender, mut receiver) = mpsc::channel(256);
         let (abort_sender, abort_receiver) = mpsc::unbounded_channel();
         let stream =
             futures::stream::iter((0u16..NUM_PACKETS).map(|sequence| {
@@ -796,10 +789,10 @@ mod tests {
             let mut received = Vec::with_capacity(NUM_PACKETS as usize);
             let _ = tokio::time::timeout(Duration::from_secs(1), async {
                 while received.len() < NUM_PACKETS as usize {
-                    match receiver.try_recv() {
-                        Ok(packet) => received.push(packet),
-                        Err(crossbeam::channel::TryRecvError::Empty) => tokio::task::yield_now().await,
-                        Err(crossbeam::channel::TryRecvError::Disconnected) => break,
+                    if let Some(packet) = receiver.recv().await {
+                        received.push(packet);
+                    } else {
+                        break;
                     }
                 }
             })
