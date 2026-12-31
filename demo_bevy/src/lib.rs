@@ -1,11 +1,11 @@
 use std::{f32::consts::PI, time::Duration};
 
 use bevy::prelude::*;
-use bevy_renet2::prelude::{AckConfig, ChannelConfig, ClientId, ConnectionConfig, SendType};
+use bevy_renet3::prelude::{AckConfig, ChannelConfig, ClientId, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "netcode")]
-pub const PRIVATE_KEY: &[u8; bevy_renet2::netcode::NETCODE_KEY_BYTES] = b"an example very very secret key."; // 32-bytes
+pub const PRIVATE_KEY: &[u8; bevy_renet3::netcode::NETCODE_KEY_BYTES] = b"an example very very secret key."; // 32-bytes
 #[cfg(feature = "netcode")]
 pub const PROTOCOL_ID: u64 = 7;
 

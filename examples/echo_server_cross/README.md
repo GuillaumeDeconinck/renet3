@@ -13,7 +13,7 @@ If you don't want to use a self-signed certificate workflow/security model, then
     - The script will generate a certificate and a key file in the current directory and install the CA certificate in the local certificate store and also in supported browsers.
 - You should now see in the console the path to the CA certificate.
 - Install the generated CA certificate in your browser, if the browser is not supported by `mkcert`.
-- Load the certificate to `renet2` with `get_certificate_and_key_from_files()` from the WebTransport cert utils provided by `renet2`. Use the cert/key obtained when constructing `WebTransportServerConfig`, instead of `WebTransportServerConfig::new_selfsigned()`.
+- Load the certificate to `renet3` with `get_certificate_and_key_from_files()` from the WebTransport cert utils provided by `renet3`. Use the cert/key obtained when constructing `WebTransportServerConfig`, instead of `WebTransportServerConfig::new_selfsigned()`.
 
 The certificate from that script is only valid for `localhost`, `127.0.0.1` (Ipv4), and `::1` (Ipv6). If you want to use a different hostname, you need to change the script.
 

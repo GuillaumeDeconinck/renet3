@@ -1,6 +1,6 @@
 # Demo Bevy
 
-Simple bevy application to demonstrates how you could replicate entities and send reliable messages as commands from the server/client using [renet2](https://github.com/UkoeHB/renet2).
+Simple bevy application to demonstrates how you could replicate entities and send reliable messages as commands from the server/client using [renet3](https://github.com/GuillaumeDeconinck/renet3).
 
 [Bevy Demo.webm](https://user-images.githubusercontent.com/35241085/180664609-f8c969e0-d313-45c0-9c04-8a116896d0bd.webm)
 
@@ -15,4 +15,4 @@ Running using the steam transport:
 - client: `cargo run --bin client --features steam -- [HOST_STEAM_ID]`
   - The `HOST_STEAM_ID` is printed in the console when the server is started
 
-You can toggle [renet2_visualizer](https://github.com/UkoeHB/renet/tree/master/renet2_visualizer) with `F1` in the client.
+You can toggle [renet3_visualizer](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_visualizer) with `F1` in the client.

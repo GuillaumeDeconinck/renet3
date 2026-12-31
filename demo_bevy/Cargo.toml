@@ -9,8 +9,8 @@ name = "server"
 path = "src/bin/server.rs"
 
 [features]
-netcode = ["bevy_renet2/netcode", "bevy_renet2/native_transport"]
-steam = ["bevy_renet2/steam", "dep:steamworks"]
+netcode = ["bevy_renet3/netcode", "bevy_renet3/native_transport"]
+steam = ["bevy_renet3/steam", "dep:steamworks"]
 
 [dependencies]
 bevy = { version = "0.20", default-features = false, features = [
@@ -25,10 +25,10 @@ bevy = { version = "0.20", default-features = false, features = [
   "x11",
   "zstd_rust",
 ] }
-bevy_renet2 = { path = "../bevy_renet2", default-features = false }
+bevy_renet3 = { path = "../bevy_renet3", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 bincode = "1.3"
 bevy_egui = "0.43"
-renet2_visualizer = { path = "../renet2_visualizer", features = ["bevy"] }
+renet3_visualizer = { path = "../renet3_visualizer", features = ["bevy"] }
 fastrand = "2.0"
 steamworks = { version = "0.13", optional = true }

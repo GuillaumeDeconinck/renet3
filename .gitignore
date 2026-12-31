@@ -5,4 +5,4 @@ Cargo.lock
 .rustc_info.json
 .notes
 wasm32-unknown-unknown
-renet2/debug
+renet3/debug

@@ -1,9 +1,9 @@
 use bincode::Options;
 use eframe::egui;
 use log::error;
-use renet2::{ClientId, DefaultChannel, RenetClient};
-use renet2_netcode::NetcodeClientTransport;
-use renet2_visualizer::RenetClientVisualizer;
+use renet3::{ClientId, DefaultChannel, RenetClient};
+use renet3_netcode::NetcodeClientTransport;
+use renet3_visualizer::RenetClientVisualizer;
 
 use std::{collections::HashMap, time::Instant};
 

@@ -3,8 +3,8 @@ use eframe::{
     egui::{self, Color32, Layout, OutputCommand, Pos2, Ui, Vec2, lerp},
     epaint::PathShape,
 };
-use renet2::{ClientId, ConnectionConfig, DefaultChannel, RenetClient};
-use renet2_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
+use renet3::{ClientId, ConnectionConfig, DefaultChannel, RenetClient};
+use renet3_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
 
 use std::{
     collections::HashMap,

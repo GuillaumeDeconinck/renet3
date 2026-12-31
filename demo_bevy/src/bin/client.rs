@@ -6,9 +6,9 @@ use bevy::{
     window::PrimaryWindow,
 };
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_renet2::prelude::{ClientId, RenetClient, RenetClientPlugin};
+use bevy_renet3::prelude::{ClientId, RenetClient, RenetClientPlugin};
 use demo_bevy::{ClientChannel, NetworkedEntities, PlayerCommand, PlayerInput, ServerChannel, ServerMessages, setup_level};
-use renet2_visualizer::{RenetClientVisualizer, RenetVisualizerStyle};
+use renet3_visualizer::{RenetClientVisualizer, RenetVisualizerStyle};
 
 #[derive(Component)]
 struct ControlledPlayer;
@@ -35,12 +35,12 @@ struct Connected;
 
 #[cfg(feature = "netcode")]
 fn add_netcode_network(app: &mut App) {
-    use bevy_renet2::netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport, NetcodeTransportError};
-    use bevy_renet2::prelude::client_connected;
+    use bevy_renet3::netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport, NetcodeTransportError};
+    use bevy_renet3::prelude::client_connected;
     use demo_bevy::{PROTOCOL_ID, connection_config};
     use std::{net::UdpSocket, time::SystemTime};
 
-    app.add_plugins(bevy_renet2::netcode::NetcodeClientPlugin);
+    app.add_plugins(bevy_renet3::netcode::NetcodeClientPlugin);
 
     app.configure_sets(Update, Connected.run_if(client_connected));
 
@@ -77,8 +77,8 @@ fn add_netcode_network(app: &mut App) {
 
 #[cfg(feature = "steam")]
 fn add_steam_network(app: &mut App) {
-    use bevy_renet2::prelude::client_connected;
-    use bevy_renet2::steam::{SteamClientPlugin, SteamClientTransport, SteamTransportError};
+    use bevy_renet3::prelude::client_connected;
+    use bevy_renet3::steam::{SteamClientPlugin, SteamClientTransport, SteamTransportError};
     use demo_bevy::connection_config;
     use steamworks::{Client, SteamId};
 

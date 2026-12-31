@@ -1,0 +1,76 @@
+//! Integrates the `netcode` authentication and encryption protocol with `renet3`'s reliability layer.
+//!
+//! Includes built-in data transports.
+
+use std::{error::Error, fmt};
+
+mod client;
+#[cfg(feature = "memory_transport")]
+mod memory_socket;
+#[cfg(all(feature = "native_transport", not(target_family = "wasm")))]
+mod native_socket;
+mod server;
+mod sockets;
+mod websocket_socket;
+mod webtransport_socket;
+
+pub use client::*;
+pub use server::*;
+pub use sockets::*;
+
+#[cfg(feature = "memory_transport")]
+pub use memory_socket::*;
+#[cfg(all(feature = "native_transport", not(target_family = "wasm")))]
+pub use native_socket::*;
+#[allow(unused_imports)]
+pub use websocket_socket::*;
+pub use webtransport_socket::*;
+
+pub use renetcode3::{
+    ClientAuthentication, ConnectToken, DisconnectReason as NetcodeDisconnectReason, NETCODE_KEY_BYTES, NETCODE_USER_DATA_BYTES,
+    NetcodeError, ServerAuthentication, ServerConfig, ServerSocketConfig, TokenGenerationError, generate_random_bytes,
+};
+
+#[derive(Debug)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Message))]
+pub enum NetcodeTransportError {
+    Netcode(NetcodeError),
+    Renet(renet3::DisconnectReason),
+    IO(std::io::Error),
+}
+
+impl Error for NetcodeTransportError {}
+
+impl fmt::Display for NetcodeTransportError {
+    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
+        match *self {
+            NetcodeTransportError::Netcode(ref err) => err.fmt(fmt),
+            NetcodeTransportError::Renet(ref err) => err.fmt(fmt),
+            NetcodeTransportError::IO(ref err) => err.fmt(fmt),
+        }
+    }
+}
+
+impl From<renetcode3::NetcodeError> for NetcodeTransportError {
+    fn from(inner: renetcode3::NetcodeError) -> Self {
+        NetcodeTransportError::Netcode(inner)
+    }
+}
+
+impl From<renetcode3::TokenGenerationError> for NetcodeTransportError {
+    fn from(inner: renetcode3::TokenGenerationError) -> Self {
+        NetcodeTransportError::Netcode(renetcode3::NetcodeError::TokenGenerationError(inner))
+    }
+}
+
+impl From<renet3::DisconnectReason> for NetcodeTransportError {
+    fn from(inner: renet3::DisconnectReason) -> Self {
+        NetcodeTransportError::Renet(inner)
+    }
+}
+
+impl From<std::io::Error> for NetcodeTransportError {
+    fn from(inner: std::io::Error) -> Self {
+        NetcodeTransportError::IO(inner)
+    }
+}

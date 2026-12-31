@@ -5,12 +5,12 @@ use bevy::{
     prelude::*,
 };
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_renet2::prelude::*;
+use bevy_renet3::prelude::*;
 use demo_bevy::{
     ClientChannel, NetworkedEntities, Player, PlayerCommand, PlayerInput, Projectile, ServerChannel, ServerMessages, Velocity, setup_level,
     spawn_fireball,
 };
-use renet2_visualizer::RenetServerVisualizer;
+use renet3_visualizer::RenetServerVisualizer;
 
 #[derive(Debug, Default, Resource)]
 pub struct ServerLobby {
@@ -29,7 +29,7 @@ struct BotId(u64);
 
 #[cfg(feature = "netcode")]
 fn add_netcode_network(app: &mut App) {
-    use bevy_renet2::netcode::{NativeSocket, NetcodeServerPlugin, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
+    use bevy_renet3::netcode::{NativeSocket, NetcodeServerPlugin, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
     use demo_bevy::{PROTOCOL_ID, connection_config};
     use std::{net::UdpSocket, time::SystemTime};
 
@@ -56,7 +56,7 @@ fn add_netcode_network(app: &mut App) {
 
 #[cfg(feature = "steam")]
 fn add_steam_network(app: &mut App) {
-    use bevy_renet2::steam::{AccessPermission, SteamServerConfig, SteamServerPlugin, SteamServerTransport};
+    use bevy_renet3::steam::{AccessPermission, SteamServerConfig, SteamServerPlugin, SteamServerTransport};
     use demo_bevy::connection_config;
     use steamworks::Client;
 

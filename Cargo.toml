@@ -5,14 +5,14 @@ members = [
   "examples/echo_server_cross",
   "demo_chat",
   "demo_bevy",
-  "bevy_renet2",
-  "bevy_replicon_renet2",
-  "renet2",
-  "renet2_netcode",
-  "renet2_visualizer",
-  "renet2_setup",
-  "renet2_steam",
-  "renetcode2",
+  "bevy_renet3",
+  "bevy_replicon_renet3",
+  "renet3",
+  "renet3_netcode",
+  "renet3_visualizer",
+  "renet3_setup",
+  "renet3_steam",
+  "renetcode3",
 ]
 exclude = ["examples/echo_client_wasm"]
 resolver = "2"

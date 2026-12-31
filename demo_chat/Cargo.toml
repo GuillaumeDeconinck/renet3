@@ -5,12 +5,12 @@ edition = "2024"
 publish = false
 
 [dependencies]
-renet2 = { path = "../renet2" }
-renet2_netcode = { path = "../renet2_netcode", features = [
+renet3 = { path = "../renet3" }
+renet3_netcode = { path = "../renet3_netcode", features = [
   "native_transport",
   "serde",
 ] }
-renet2_visualizer = { path = "../renet2_visualizer" }
+renet3_visualizer = { path = "../renet3_visualizer" }
 eframe = "0.36"
 serde = { version = "1.0", features = ["derive"] }
 bincode = "1.3"

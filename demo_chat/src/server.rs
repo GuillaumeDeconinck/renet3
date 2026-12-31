@@ -5,9 +5,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use renet2::{ClientId, ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
-use renet2_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
-use renet2_visualizer::RenetServerVisualizer;
+use renet3::{ClientId, ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
+use renet3_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
+use renet3_visualizer::RenetServerVisualizer;
 
 use crate::{ClientMessages, Message, PROTOCOL_ID, ServerMessages, Username};
 use bincode::Options;

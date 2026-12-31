@@ -6,8 +6,8 @@
 Renet3 is an independent fork of [Renet2](https://github.com/UkoeHB/renet2),
 which is itself a fork of [Renet](https://github.com/lucaspoffo/renet). It is
 maintained for the needs of its maintainer's games, with the aim of fixing
-issues encountered in those games. The existing crate names and APIs still
-use `renet2`.
+issues encountered in those games. Its crates and Rust imports use the
+`renet3` name.
 
 This fork has not yet incorporated the fixes identified during its initial
 review. In particular, review the networking code before exposing a server to
@@ -15,13 +15,13 @@ untrusted clients.
 
 ## Using the fork
 
-The packages retain their existing names. To use the core and UDP transport
+To use the core and UDP transport
 from this repository, add them to your game's `Cargo.toml`, pinning both to
 the same reviewed commit:
 
 ```toml
-renet2 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
-renet2_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
 ```
 
 ## License
@@ -31,7 +31,7 @@ or the [Apache License, Version 2.0](LICENSE-APACHE), at your option. The
 original copyright notices and project history are retained. Dependencies and
 assets may have their own licenses.
 
-Renet2 is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
+Renet3 is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
 
 Provides the following features:
 
@@ -41,9 +41,9 @@ Provides the following features:
     - ReliableUnordered: guarantee of message delivery but not order
     - Unreliable: no guarantee of message delivery or order
 - Packet fragmention and reassembly
-- Authentication and encryption using [renetcode2](https://github.com/UkoeHB/renet2/tree/main/renetcode2)
+- Authentication and encryption using [renetcode3](https://github.com/GuillaumeDeconinck/renet3/tree/main/renetcode3)
     - The underlying data transport/socket can be customized. Both unencrypted (e.g. UDP/in-memory) and encrypted (e.g. WebTransport/WebSocket) data transports are supported.
-    - The `renetcode2` transport layer can be replaced with a custom one (e.g. `renet2_steam` has Stream transports that integrate with the message channel layer from `renet2`).
+    - The `renetcode3` transport layer can be replaced with a custom one (e.g. `renet3_steam` has Stream transports that integrate with the message channel layer from `renet3`).
 - Built-in UDP sockets, in-memory sockets, WebTransport sockets, and WebSocket sockets for flexible cross-platform networking using the `netcode` protocol.
 
 
@@ -57,13 +57,13 @@ Extended the original [netcode](https://github.com/networkprotocol/netcode) prot
 - Optional transport reliability. This supports data transports that are automatically reliable.
 - Servers with multiple concurrent data transports (e.g. UDP sockets and WebTransport).
 
-See `renetcode2/NETCODE_EXTENSIONS.md`.
+See `renetcode3/NETCODE_EXTENSIONS.md`.
 
 ### Features
 
 - Built-in data transports: UDP, memory channels, WebTransport, WebSockets.
     - See `src/examples` for a fully cross-platform demo.
-- New `renet2_setup` crate for setting up cross-platform servers and clients.
+- New `renet3_setup` crate for setting up cross-platform servers and clients.
 
 ### Improvements
 
@@ -79,9 +79,9 @@ Build workspace docs (no WASM):
 cargo doc --open --no-deps --all-features
 ```
 
-Build WASM docs (`renet2_netcode` crate only):
+Build WASM docs (`renet3_netcode` crate only):
 ```
-cd renet2_netcode &&\
+cd renet3_netcode &&\
 cargo doc --open --no-deps --no-default-features --features=wt_client_transport,ws_client_transport --target wasm32-unknown-unknown
 ```
 
@@ -122,7 +122,7 @@ let channel_config = ChannelConfig {
 
 ## Usage
 
-Renet2 aims to have a simple API that is easy to integrate with any code base. Poll for new messages at the start of a frame with `update`. Call `send_packets` from the transport layer to send packets to the client/server.
+Renet3 aims to have a simple API that is easy to integrate with any code base. Poll for new messages at the start of a frame with `update`. Call `send_packets` from the transport layer to send packets to the client/server.
 
 ### Server
 
@@ -231,15 +231,15 @@ loop {
 
 ## Demos
 
-You can check out the minimal [echo example](https://github.com/UkoeHB/renet2/tree/main/renet2_netcode/examples) for basic usage of the library. Usage:
+You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples) for basic usage of the library. Usage:
 
-- `cd renet2`
+- `cd renet3`
 - Server: `cargo run --example echo_native -- server 5000`
 - Client: `cargo run --example echo_native -- client 127.0.0.1:5000 CoolNickName`
 
-Or you can check out the cross-platform [echo example](https://github.com/UkoeHB/renet2/tree/main/examples/) that demonstrates a multi-platform setup.
+Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/examples/) that demonstrates a multi-platform setup.
 
-Or you can look into the two demos that have more complex uses of renet2:
+Or you can look into the two demos that have more complex uses of renet3:
 
 <details><summary>Bevy Demo</summary>
 <br/>
@@ -249,7 +249,7 @@ Simple bevy application to demonstrate how you could replicate entities and send
 
 [Bevy Demo.webm](https://user-images.githubusercontent.com/35241085/180664609-f8c969e0-d313-45c0-9c04-8a116896d0bd.webm)
 
-[Repository](https://github.com/UkoeHb/renet2/tree/main/demo_bevy)
+[Repository](https://github.com/GuillaumeDeconinck/renet3/tree/main/demo_bevy)
 </details>
 
 <details><summary>Chat Demo</summary>
@@ -260,21 +260,21 @@ Simple chat application made with egui to demonstrate how you could handle error
 
 [Chat Demo.webm](https://user-images.githubusercontent.com/35241085/180664911-0baf7b35-c9d4-43ff-b793-5955060adebc.webm)
 
-[Repository](https://github.com/UkoeHb/renet2/tree/main/demo_chat)
+[Repository](https://github.com/GuillaumeDeconinck/renet3/tree/main/demo_chat)
 </details>
 
 ## Plugins
 
-Check out [bevy_renet2](https://github.com/UkoeHb/renet2/tree/main/bevy_renet2) if you want to use renet2 as a plugin with the [Bevy engine](https://bevyengine.org/).
+Check out [bevy_renet3](https://github.com/GuillaumeDeconinck/renet3/tree/main/bevy_renet3) if you want to use renet3 as a plugin with the [Bevy engine](https://bevyengine.org/).
 
-Check out [bevy_replicon_renet2](https://github.com/UkoeHb/renet2/tree/main/bevy_replicon_renet2) if you want to use renet2 as a backend for [bevy_replicon](https://github.com/projectharmonia/bevy_replicon).
+Check out [bevy_replicon_renet3](https://github.com/GuillaumeDeconinck/renet3/tree/main/bevy_replicon_renet3) if you want to use renet3 as a backend for [bevy_replicon](https://github.com/projectharmonia/bevy_replicon).
 
-Check out [renet2_steam](https://github.com/UkoeHb/renet2/tree/main/renet2_steam) if you want to use the steam transport layer instead of the default one.
+Check out [renet3_steam](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_steam) if you want to use the steam transport layer instead of the default one.
 
-Check out [renet2_setup](https://github.com/UkoeHb/renet2/tree/main/renet2_setup) if you plan to use the `netcode` transports. It greatly simplifies setting up servers and clients for production environments.
+Check out [renet3_setup](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_setup) if you plan to use the `netcode` transports. It greatly simplifies setting up servers and clients for production environments.
 
 ## Visualizer
 
-Check out [renet2_visualizer](https://github.com/UkoeHb/renet2/tree/main/renet2_visualizer) for an egui plugin to plot metrics data from renet clients and servers:
+Check out [renet3_visualizer](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_visualizer) for an egui plugin to plot metrics data from renet clients and servers:
 
 https://user-images.githubusercontent.com/35241085/175834010-b1eafd77-7ea2-47dc-a915-a399099c7a99.mp4
