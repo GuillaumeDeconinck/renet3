@@ -53,15 +53,27 @@ pub struct WebSocketServerConfig {
     pub listen: SocketAddr,
     /// Maximum number of active clients allowed.
     pub max_clients: usize,
+    /// Maximum number of new connections that can be in progress at the same time.
+    ///
+    /// Additional connections are closed immediately. Connections that do not complete their handshake are closed after
+    /// five seconds, so a low limit makes it easier for stalled connections to block new clients. Each connection in
+    /// progress uses a file descriptor. Values below 1 are treated as 1.
+    pub max_pending_handshakes: usize,
 }
 
 impl WebSocketServerConfig {
+    /// Minimum default for [`Self::max_pending_handshakes`].
+    const MIN_DEFAULT_PENDING_HANDSHAKES: usize = 256;
+
     /// Makes a config without TLS or a TLS proxy.
+    ///
+    /// [`Self::max_pending_handshakes`] is set to `max_clients`, or 256 if that is higher.
     pub fn new(listen: SocketAddr, max_clients: usize) -> Self {
         Self {
             acceptor: WebSocketAcceptor::Plain { has_tls_proxy: false },
             listen,
             max_clients,
+            max_pending_handshakes: max_clients.max(Self::MIN_DEFAULT_PENDING_HANDSHAKES),
         }
     }
 }
@@ -208,7 +220,7 @@ impl WebSocketServer {
 
         let client_iterator = Arc::new(AtomicU64::new(0));
         let current_clients = Arc::new(AtomicUsize::new(0));
-        let handshake_slots = Arc::new(Semaphore::new(max_clients));
+        let handshake_slots = Arc::new(Semaphore::new(config.max_pending_handshakes.clamp(1, Semaphore::MAX_PERMITS)));
 
         // Accept thread
         let inner_client_iterator = client_iterator.clone();
@@ -276,7 +288,8 @@ impl WebSocketServer {
             handshake_slots,
             max_clients,
         } = accept_config;
-        while let Ok((mut stream, _)) = socket.accept().await {
+        loop {
+            let (mut stream, _) = retry_accept(|| socket.accept()).await;
             let Ok(handshake_permit) = handshake_slots.clone().try_acquire_owned() else {
                 stream.shutdown().await.ok();
                 log::debug!("Too many concurrent WebSocket handshakes, rejecting connection");
@@ -718,6 +731,23 @@ impl ServerSocket for WebSocketServer {
     }
 }
 
+/// Accepts a connection, retrying after a delay if there is an error.
+///
+/// Errors such as running out of file descriptors are temporary, so they must not stop the server from accepting clients.
+/// The delay avoids a busy loop while the error persists.
+async fn retry_accept<T, F: Future<Output = std::io::Result<T>>>(mut accept: impl FnMut() -> F) -> T {
+    const RETRY_DELAY: Duration = Duration::from_millis(100);
+    loop {
+        match accept().await {
+            Ok(connection) => return connection,
+            Err(err) => {
+                log::warn!("Failed to accept WebSocket connection, retrying: {err}");
+                tokio::time::sleep(RETRY_DELAY).await;
+            }
+        }
+    }
+}
+
 fn extract_client_connection_req(uri: &Uri) -> Result<Vec<u8>, Error> {
     let Some(query) = uri.query() else {
         log::trace!("invalid uri query, dropping connection request...");
@@ -878,5 +908,27 @@ mod tests {
         server.disconnect(address);
         server.postupdate();
         assert_eq!(server.current_clients.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn pending_handshake_limit_is_configurable() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let mut config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 4);
+        config.max_pending_handshakes = 1;
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let first = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        let second = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+
+        assert!(wait_for_close(&second, Duration::from_secs(1)));
+        assert!(!connection_closed(&first));
+    }
+
+    #[test]
+    fn keeps_accepting_connections_after_accept_errors() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut results = vec![Ok(7), Err(ErrorKind::Other.into()), Err(ErrorKind::ConnectionAborted.into())];
+        let accepted = runtime.block_on(retry_accept(|| std::future::ready(results.pop().unwrap())));
+        assert_eq!(accepted, 7);
+        assert!(results.is_empty());
     }
 }
