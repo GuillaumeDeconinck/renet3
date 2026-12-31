@@ -21,8 +21,8 @@ wasm-bindgen-futures = "0.4"
 wasm-timer = "0.2"
 console_error_panic_hook = "0.1"
 
-# Infects getrandom with the 'js' feature to avoid compile errors in wasm.
-getrandom = { version = "0.2", features = ["js"] }
+# Enable browser randomness on WASM.
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 renet3 = { path = "../../renet3", default-features = false }
 renet3_netcode = { path = "../../renet3_netcode", default-features = false, features = [
