@@ -410,3 +410,23 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod oversized_message_tests {
+    use super::*;
+
+    #[test]
+    fn oversized_ordered_message_does_not_block_later_messages() {
+        let mut send = SendChannelUnreliable::new(0, 1_000, true);
+        send.send_message(Bytes::from(vec![0; 101]));
+        send.send_message(Bytes::from_static(&[1, 2, 3]));
+
+        let mut available_bytes = 100;
+        let packets = send.get_packets_to_send(&mut available_bytes);
+        assert_eq!(packets.len(), 1);
+        let Packet::SmallUnreliable { messages, .. } = &packets[0] else {
+            unreachable!();
+        };
+        assert_eq!(messages, &vec![Bytes::from_static(&[1, 2, 3])]);
+    }
+}
