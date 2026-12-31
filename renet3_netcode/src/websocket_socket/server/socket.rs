@@ -825,17 +825,19 @@ mod tests {
         assert!(server.send(address, b"after disconnect").is_err());
     }
 
+    /// The default limit is independent of a low client limit, so a few stalled connections cannot block new clients.
     #[test]
-    fn caps_in_flight_websocket_handshakes_at_max_clients() {
+    fn caps_in_flight_websocket_handshakes() {
+        const DEFAULT_LIMIT: usize = 256;
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
         let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
-        let first = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
-        runtime.block_on(async { tokio::time::sleep(Duration::from_millis(20)).await });
-        let second = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        let connect = || runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        let stalled: Vec<_> = (0..DEFAULT_LIMIT).map(|_| connect()).collect();
+        let excess = connect();
 
-        assert!(wait_for_close(&second, Duration::from_secs(1)));
-        assert!(!connection_closed(&first));
+        assert!(wait_for_close(&excess, Duration::from_secs(1)));
+        assert!(!stalled.iter().any(connection_closed));
     }
 
     #[test]
