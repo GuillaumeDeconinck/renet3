@@ -12,6 +12,11 @@ licenses.
   merge changes directly without a pull request.
 - Keep changes focused and explain their behavior and validation in the pull
   request. Do not claim that an issue is fixed or tested without evidence.
+- End every pull request description created with AI assistance with the exact
+  disclaimer: `Created with the help of AI`.
+- Mark pull requests as draft while work is incomplete or required checks have
+  not finished successfully. Mark them ready only when the changes and checks
+  are ready for review.
 
 ## Workspace map
 
