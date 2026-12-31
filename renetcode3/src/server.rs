@@ -1134,6 +1134,37 @@ mod tests {
     }
 
     #[test]
+    fn raising_max_clients_preserves_connected_clients() {
+        let mut server = NetcodeServer::new(ServerConfig {
+            current_time: Duration::ZERO,
+            max_token_lifetime: 3,
+            max_clients: 1,
+            protocol_id: TEST_PROTOCOL_ID,
+            sockets: vec![ServerSocketConfig::new(vec!["127.0.0.1:5000".parse().unwrap()])],
+            authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+        });
+        let addr_1 = "127.0.0.1:3001".parse().unwrap();
+        let mut client_1 = connect_test_client(&mut server, 101, addr_1);
+
+        server.set_max_clients(2);
+        let _client_2 = connect_test_client(&mut server, 102, "127.0.0.1:3002".parse().unwrap());
+        assert_eq!(server.clients_id_with_slots(), vec![(0, 101), (1, 102)]);
+
+        // The existing connection still works in both directions.
+        let (_, payload) = client_1.generate_payload_packet(&[1, 2, 3]).unwrap();
+        match server.process_packet(0, addr_1, payload) {
+            ServerResult::Payload { client_id, payload } => {
+                assert_eq!(client_id, 101);
+                assert_eq!(payload, [1, 2, 3]);
+            }
+            other => panic!("expected Payload, got {other:?}"),
+        }
+        let (_, addr, payload) = server.generate_payload_packet(0, 101, &[4, 5, 6]).unwrap();
+        assert_eq!(addr, addr_1);
+        assert_eq!(client_1.process_packet(payload).unwrap(), [4, 5, 6]);
+    }
+
+    #[test]
     fn server_connection() {
         let expire_seconds = 3;
         let mut server = new_server(expire_seconds);
