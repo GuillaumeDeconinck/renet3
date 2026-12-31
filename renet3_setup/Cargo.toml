@@ -16,7 +16,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 [dependencies]
 log = { version = "0.4" }
 serde = { version = "1.0" }
-serde_with = { version = "1.0" }
+serde_with = { version = "3.25" }
 url = { version = "2.4" }
 
 renet3 = { path = "../renet3", version = "1.0.2", default-features = false }
@@ -29,6 +29,9 @@ rustls = { version = "0.23", optional = true }
 rustls-pki-types = { version = "1.7", optional = true }
 tokio-native-tls = { version = "0.3.1", optional = true }
 wasm-timer = { version = "0.2", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
 
 # Enable browser randomness on WASM.
 [target.'cfg(target_family = "wasm")'.dependencies]
