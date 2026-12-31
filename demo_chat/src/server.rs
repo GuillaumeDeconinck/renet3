@@ -105,3 +105,63 @@ impl ChatServer {
         self.server.broadcast_message(DefaultChannel::ReliableOrdered, message);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use renet3::RenetClient;
+    use renet3_netcode::{ClientAuthentication, NetcodeClientTransport};
+    use std::time::Instant;
+
+    #[test]
+    fn client_connects_and_exchanges_chat_messages() {
+        let mut server = ChatServer::new("Host".into());
+        let address = server.transport.addresses()[0];
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+        let client_id = 42;
+        let authentication = ClientAuthentication::Unsecure {
+            socket_id: 0,
+            server_addr: address,
+            client_id,
+            user_data: Some(Username("Alice".into()).to_netcode_user_data()),
+            protocol_id: PROTOCOL_ID,
+        };
+        let mut transport = NetcodeClientTransport::new(now, authentication, NativeSocket::new(socket).unwrap()).unwrap();
+        let mut client = RenetClient::new(ConnectionConfig::test(), false);
+        let mut sent = false;
+        let mut initialized = false;
+        let mut received = false;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let tick = Duration::from_millis(10);
+
+        while !received {
+            assert!(Instant::now() < deadline, "chat exchange timed out");
+            client.update(tick);
+            transport.update(tick, &mut client).unwrap();
+            while let Some(bytes) = client.receive_message(DefaultChannel::ReliableOrdered) {
+                match bincode::options().deserialize::<ServerMessages>(&bytes).unwrap() {
+                    ServerMessages::InitClient { usernames } => {
+                        assert_eq!(usernames.get(&client_id).map(String::as_str), Some("Alice"));
+                        initialized = true;
+                    }
+                    ServerMessages::ClientMessage(message) => {
+                        assert_eq!(message.client_id, client_id);
+                        assert_eq!(message.text, "Hello");
+                        received = true;
+                    }
+                    _ => {}
+                }
+            }
+            if initialized && !sent {
+                let message = bincode::options().serialize(&ClientMessages::Text("Hello".into())).unwrap();
+                client.send_message(DefaultChannel::ReliableOrdered, message);
+                sent = true;
+            }
+            transport.send_packets(&mut client).unwrap();
+            server.update(tick).unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(server.messages.last().unwrap().text, "Hello");
+    }
+}
