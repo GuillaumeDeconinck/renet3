@@ -76,6 +76,9 @@ struct WebSocketServerClient {
     reader_aborter: mpsc::UnboundedSender<()>,
 }
 
+/// Time allowed for a new connection to complete its TLS and WebSocket handshakes.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
 struct WebSocketAcceptConfig {
     client_iterator: Arc<AtomicU64>,
     current_clients: Arc<AtomicUsize>,
@@ -298,24 +301,16 @@ impl WebSocketServer {
                     return;
                 }
 
-                match tokio::time::timeout(
-                    Duration::from_secs(5),
-                    Self::handle_connection(acceptor, client_iterator, connection_req_sender, stream),
-                )
-                .await
-                {
-                    Ok(Ok(result)) => {
+                match Self::handle_connection(acceptor, client_iterator, connection_req_sender, stream).await {
+                    Ok(result) => {
                         if let Some(result) = result
                             && let Err(err) = connection_sender.try_send(result)
                         {
                             log::debug!("Failed to send connection result: {:?}", err);
                         }
                     }
-                    Ok(Err(err)) => {
+                    Err(err) => {
                         log::debug!("Failed to handle connection: {:?}", err);
-                    }
-                    Err(_) => {
-                        log::debug!("WebSocket connection handshake timed out");
                     }
                 }
             });
@@ -338,24 +333,31 @@ impl WebSocketServer {
             uri_sender.try_send(uri).ok();
             Ok(res)
         };
-        let make_server_client: Box<dyn FnOnce(u64, u64) -> WebSocketServerClient + Send + Sync> = match acceptor {
-            WebSocketAcceptor::Plain { has_tls_proxy: _ } => {
-                let socket = tokio_tungstenite::accept_hdr_async(conn, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-            #[cfg(feature = "ws-native-tls")]
-            WebSocketAcceptor::NativeTls(acceptor) => {
-                let tls_stream = acceptor.accept(conn).await?;
-                let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-            #[cfg(feature = "ws-rustls")]
-            WebSocketAcceptor::Rustls(acceptor) => {
-                let tls_stream = acceptor.accept(conn).await?;
-                let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-        };
+        // Only the handshake is timed. Once a connection request has been sent to the server, this task must wait for the
+        // result, otherwise the server will track a pending client that never resolves.
+        let make_server_client = tokio::time::timeout(HANDSHAKE_TIMEOUT, async move {
+            let make_server_client: Box<dyn FnOnce(u64, u64) -> WebSocketServerClient + Send + Sync> = match acceptor {
+                WebSocketAcceptor::Plain { has_tls_proxy: _ } => {
+                    let socket = tokio_tungstenite::accept_hdr_async(conn, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+                #[cfg(feature = "ws-native-tls")]
+                WebSocketAcceptor::NativeTls(acceptor) => {
+                    let tls_stream = acceptor.accept(conn).await?;
+                    let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+                #[cfg(feature = "ws-rustls")]
+                WebSocketAcceptor::Rustls(acceptor) => {
+                    let tls_stream = acceptor.accept(conn).await?;
+                    let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+            };
+            Ok::<_, Error>(make_server_client)
+        })
+        .await
+        .map_err(|_| Error::msg("WebSocket handshake timed out"))??;
 
         let Ok(uri) = uri_receiver.try_recv() else {
             return Ok(None);
@@ -844,5 +846,35 @@ mod tests {
         let stalled = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
 
         assert!(wait_for_close(&stalled, Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn completes_connection_after_server_stalls_longer_than_handshake_timeout() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let mut server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("{}?creq=request", server.url());
+        let client = runtime.spawn(async move { tokio_tungstenite::connect_async(url).await.unwrap() });
+        let _client = runtime.block_on(client).unwrap();
+
+        // The server does not evaluate the connection request until after the handshake timeout.
+        std::thread::sleep(HANDSHAKE_TIMEOUT + Duration::from_millis(500));
+
+        let mut buffer = [0u8; 128];
+        let (_, address) = server.try_recv(&mut buffer).unwrap();
+        server.send(address, b"accepted").unwrap();
+        server.connection_accepted(42, address);
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while server.clients.is_empty() && Instant::now() < deadline {
+            server.preupdate();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(server.clients.len(), 1);
+        assert!(server.pending_clients.is_empty());
+
+        server.disconnect(address);
+        server.postupdate();
+        assert_eq!(server.current_clients.load(Ordering::Relaxed), 0);
     }
 }
