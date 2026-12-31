@@ -55,7 +55,7 @@ fn server_with_a_connected_client() -> NetcodeServer {
 }
 
 /// 1. The high four bits of the first byte say how many bytes of sequence
-/// number follow. Nine or more overruns an 8-byte array. Panics in any build.
+///    number follow. Nine or more overruns an 8-byte array. Panics in any build.
 #[test]
 fn a_sequence_length_over_8() {
     let mut server = server_with_a_connected_client();
@@ -90,8 +90,8 @@ fn a_sequence_length_over_8_sent_to_a_client() {
 }
 
 /// 2. Eighteen bytes pass the length check, but after the prefix byte and
-/// 8 bytes of sequence number only 9 remain, fewer than the 16-byte tag.
-/// Panics in any build.
+///    8 bytes of sequence number only 9 remain, fewer than the 16-byte tag.
+///    Panics in any build.
 #[test]
 fn a_packet_too_short_for_its_tag() {
     let mut server = server_with_a_connected_client();
@@ -105,7 +105,7 @@ fn a_packet_too_short_for_its_tag() {
 }
 
 /// 3. The replay check adds 256 to the sequence number before the packet is
-/// authenticated. Panics only where overflow is checked, as in a debug build.
+///    authenticated. Panics only where overflow is checked, as in a debug build.
 #[test]
 fn a_sequence_number_near_the_maximum() {
     let mut server = server_with_a_connected_client();
