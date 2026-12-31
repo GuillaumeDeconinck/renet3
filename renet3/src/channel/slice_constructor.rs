@@ -27,6 +27,9 @@ impl SliceConstructor {
     }
 
     pub fn process_slice(&mut self, slice_index: usize, bytes: &[u8]) -> Result<Option<Bytes>, ChannelError> {
+        if self.num_slices == 0 || slice_index >= self.num_slices {
+            return Err(ChannelError::InvalidSliceMessage);
+        }
         let is_last_slice = slice_index == self.num_slices - 1;
         if is_last_slice {
             if bytes.len() > SLICE_SIZE {

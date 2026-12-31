@@ -401,6 +401,7 @@ pub enum PacketPartialDeser {
 pub enum SerializationError {
     BufferTooShort,
     InvalidNumSlices,
+    InvalidSliceIndex,
     SliceSizeAboveLimit,
     EmptySlice,
     InvalidAckRange,
@@ -417,6 +418,7 @@ impl fmt::Display for SerializationError {
         match *self {
             BufferTooShort => write!(fmt, "buffer too short"),
             InvalidNumSlices => write!(fmt, "invalid number of slices"),
+            InvalidSliceIndex => write!(fmt, "invalid slice index"),
             InvalidAckRange => write!(fmt, "invalid ack range"),
             InvalidPacketType => write!(fmt, "invalid packet type"),
             SliceSizeAboveLimit => write!(fmt, "invalid slice size, it's above the limit of {} bytes", SLICE_SIZE),
@@ -585,6 +587,9 @@ impl PacketPartialDeser {
                 if num_slices == 0 || num_slices > 1_000_000 {
                     return Err(SerializationError::InvalidNumSlices);
                 }
+                if slice_index >= num_slices {
+                    return Err(SerializationError::InvalidSliceIndex);
+                }
 
                 let message_len = b.get_varint()? as usize;
                 if b.cap() < message_len {
@@ -621,6 +626,9 @@ impl PacketPartialDeser {
                 let num_slices = b.get_varint()? as usize;
                 if num_slices == 0 || num_slices > 1_000_000 {
                     return Err(SerializationError::InvalidNumSlices);
+                }
+                if slice_index >= num_slices {
+                    return Err(SerializationError::InvalidSliceIndex);
                 }
 
                 let message_len = b.get_varint()? as usize;
@@ -791,7 +799,32 @@ mod tests {
         let mut b = octets::OctetsMut::with_slice(&mut buffer);
         let (len, _) = packet.to_bytes(&mut b, None).unwrap();
 
-        assert!(PacketPartialDeser::from_raw_bytes(&buffer[..len]).is_err());
+        assert!(matches!(
+            PacketPartialDeser::from_raw_bytes(&buffer[..len]),
+            Err(SerializationError::InvalidSliceIndex)
+        ));
+    }
+
+    #[test]
+    fn rejects_reliable_slice_index_equal_to_num_slices() {
+        let packet = Packet::ReliableSlice {
+            sequence: 0,
+            channel_id: 0,
+            slice: Slice {
+                message_id: 0,
+                slice_index: 2,
+                num_slices: 2,
+                payload: Bytes::from_static(&[1]),
+            },
+        };
+        let mut buffer = [0u8; MAX_PAYLOAD_BYTES];
+        let mut b = octets::OctetsMut::with_slice(&mut buffer);
+        let (len, _) = packet.to_bytes(&mut b, None).unwrap();
+
+        assert!(matches!(
+            PacketPartialDeser::from_raw_bytes(&buffer[..len]),
+            Err(SerializationError::InvalidSliceIndex)
+        ));
     }
 
     #[test]
