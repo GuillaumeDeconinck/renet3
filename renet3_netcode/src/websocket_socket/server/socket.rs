@@ -76,6 +76,13 @@ struct WebSocketServerClient {
     reader_aborter: mpsc::UnboundedSender<()>,
 }
 
+struct WebSocketAcceptConfig {
+    client_iterator: Arc<AtomicU64>,
+    current_clients: Arc<AtomicUsize>,
+    handshake_slots: Arc<Semaphore>,
+    max_clients: usize,
+}
+
 impl WebSocketServerClient {
     fn new<S>(socket: S, client_id: u64, client_idx: u64) -> Self
     where
@@ -209,10 +216,12 @@ impl WebSocketServer {
                 config.acceptor,
                 connection_sender.clone(),
                 connection_req_sender.clone(),
-                inner_client_iterator,
-                inner_current_clients,
-                handshake_slots,
-                max_clients,
+                WebSocketAcceptConfig {
+                    client_iterator: inner_client_iterator,
+                    current_clients: inner_current_clients,
+                    handshake_slots,
+                    max_clients,
+                },
             ))
             .abort_handle();
         Ok(Self {
@@ -256,11 +265,14 @@ impl WebSocketServer {
         acceptor: WebSocketAcceptor,
         connection_sender: crossbeam::channel::Sender<WebSocketServerClient>,
         connection_req_sender: crossbeam::channel::Sender<ConnectionRequest>,
-        client_iterator: Arc<AtomicU64>,
-        current_clients: Arc<AtomicUsize>,
-        handshake_slots: Arc<Semaphore>,
-        max_clients: usize,
+        accept_config: WebSocketAcceptConfig,
     ) {
+        let WebSocketAcceptConfig {
+            client_iterator,
+            current_clients,
+            handshake_slots,
+            max_clients,
+        } = accept_config;
         while let Ok((mut stream, _)) = socket.accept().await {
             let Ok(handshake_permit) = handshake_slots.clone().try_acquire_owned() else {
                 stream.shutdown().await.ok();
