@@ -35,6 +35,7 @@ jobs:
       - name: Test
         run: |
           cargo test --locked
+          cargo test --locked -p renet3_netcode --features wt_server_transport
           cargo test --locked -p renet3_netcode --features ws_server_transport
 
   clippy:
