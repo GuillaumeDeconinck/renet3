@@ -25,10 +25,9 @@ licenses.
 - `renetcode3`: connection management, authentication, and packet protocol.
 - `renet3_netcode`: transport integration, including UDP, in-memory,
   WebSocket, and WebTransport sockets behind feature flags.
-- `bevy_renet3` and `bevy_replicon_renet3`: Bevy integrations.
 - `renet3_setup`, `renet3_steam`, and `renet3_visualizer`: setup helpers,
   Steam transport, and network metrics UI.
-- `examples`, `demo_bevy`, and `demo_chat`: examples and demos. The WASM
+- `examples` and `demo_chat`: examples and demos. The WASM
   example is excluded from the root workspace and has its own target needs.
 
 ## Networking changes

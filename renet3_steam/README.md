@@ -105,9 +105,3 @@ Only steam users connected to the lobby will be able to connect to the server. I
 - client: `cargo run --example echo client [HOST_STEAM_ID] [LOBBY_ID]`
 
 The LOBBY_ID is printed in the console when the server starts.
-
-## Bevy
-
-If you are using bevy, you can use the `bevy_renet3` crate with the `steam` feature. That crate has `SteamServerPlugin` and `SteamClientPlugin`, with a similar setup.
-
-You can check the [Bevy Demo](https://github.com/GuillaumeDeconinck/renet3/tree/main/demo_bevy) for how to use the default and steam transport switching between them using feature flags.
