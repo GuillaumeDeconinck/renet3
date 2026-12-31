@@ -1074,6 +1074,59 @@ mod tests {
         NetcodeServer::new(config)
     }
 
+    fn connect_test_client(server: &mut NetcodeServer, client_id: u64, client_addr: SocketAddr) -> NetcodeClient {
+        let connect_token = ConnectToken::generate(
+            Duration::ZERO,
+            TEST_PROTOCOL_ID,
+            3,
+            client_id,
+            5,
+            0,
+            server.addresses(0),
+            None,
+            TEST_KEY,
+        )
+        .unwrap();
+        let mut client = NetcodeClient::new(Duration::ZERO, ClientAuthentication::Secure { connect_token }).unwrap();
+
+        client.update(Duration::ZERO);
+        let (request, _) = client.generate_ping().unwrap();
+        match server.process_packet(0, client_addr, request) {
+            ServerResult::ConnectionAccepted { payload, .. } => {
+                client.process_packet(payload);
+            }
+            other => panic!("expected ConnectionAccepted, got {other:?}"),
+        }
+
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        match server.process_packet(0, client_addr, response) {
+            ServerResult::ClientConnected { payload, .. } => {
+                client.process_packet(payload);
+            }
+            other => panic!("expected ClientConnected, got {other:?}"),
+        }
+        client
+    }
+
+    #[test]
+    fn raising_max_clients_grows_client_capacity() {
+        let mut server = NetcodeServer::new(ServerConfig {
+            current_time: Duration::ZERO,
+            max_token_lifetime: 3,
+            max_clients: 1,
+            protocol_id: TEST_PROTOCOL_ID,
+            sockets: vec![ServerSocketConfig::new(vec!["127.0.0.1:5000".parse().unwrap()])],
+            authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+        });
+        server.set_max_clients(2);
+
+        let _client_1 = connect_test_client(&mut server, 101, "127.0.0.1:3001".parse().unwrap());
+        let _client_2 = connect_test_client(&mut server, 102, "127.0.0.1:3002".parse().unwrap());
+
+        assert_eq!(server.connected_clients(), 2);
+    }
+
     #[test]
     fn server_connection() {
         let expire_seconds = 3;
