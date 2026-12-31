@@ -410,3 +410,31 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+
+    #[test]
+    fn reclaims_expired_messages_after_a_recent_earlier_id() {
+        let mut receive = ReceiveChannelUnreliable::new(0, 10_000);
+        for (message_id, received_at) in [(1, Duration::from_secs(9)), (2, Duration::from_secs(1))] {
+            receive
+                .process_slice(
+                    Slice {
+                        message_id,
+                        slice_index: 0,
+                        num_slices: 2,
+                        payload: vec![0; SLICE_SIZE].into(),
+                    },
+                    received_at,
+                )
+                .unwrap();
+        }
+
+        receive.discard_incomplete_old_slices(Duration::from_secs(10));
+
+        assert!(!receive.slices.contains_key(&2));
+        assert!(!receive.slices_last_received.contains_key(&2));
+    }
+}
