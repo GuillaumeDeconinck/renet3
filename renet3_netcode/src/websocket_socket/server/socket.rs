@@ -17,7 +17,7 @@ use tungstenite::handshake::server::{Request, Response};
 
 use anyhow::Error;
 use bytes::Bytes;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
 use crate::{HTTP_CONNECT_REQ, NetcodeTransportError, ServerSocket, client_idx_from_addr, client_idx_to_addr};
 
@@ -53,15 +53,27 @@ pub struct WebSocketServerConfig {
     pub listen: SocketAddr,
     /// Maximum number of active clients allowed.
     pub max_clients: usize,
+    /// Maximum number of new connections that can be in progress at the same time.
+    ///
+    /// Additional connections are closed immediately. Connections that do not complete their handshake are closed after
+    /// five seconds, so a low limit makes it easier for stalled connections to block new clients. Each connection in
+    /// progress uses a file descriptor. Values below 1 are treated as 1.
+    pub max_pending_handshakes: usize,
 }
 
 impl WebSocketServerConfig {
+    /// Minimum default for [`Self::max_pending_handshakes`].
+    const MIN_DEFAULT_PENDING_HANDSHAKES: usize = 256;
+
     /// Makes a config without TLS or a TLS proxy.
+    ///
+    /// [`Self::max_pending_handshakes`] is set to `max_clients`, or 256 if that is higher.
     pub fn new(listen: SocketAddr, max_clients: usize) -> Self {
         Self {
             acceptor: WebSocketAcceptor::Plain { has_tls_proxy: false },
             listen,
             max_clients,
+            max_pending_handshakes: max_clients.max(Self::MIN_DEFAULT_PENDING_HANDSHAKES),
         }
     }
 }
@@ -74,6 +86,16 @@ struct WebSocketServerClient {
     reader_handle: tokio::task::JoinHandle<()>,
     writer_handle: tokio::task::JoinHandle<()>,
     reader_aborter: mpsc::UnboundedSender<()>,
+}
+
+/// Time allowed for a new connection to complete its TLS and WebSocket handshakes.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct WebSocketAcceptConfig {
+    client_iterator: Arc<AtomicU64>,
+    current_clients: Arc<AtomicUsize>,
+    handshake_slots: Arc<Semaphore>,
+    max_clients: usize,
 }
 
 impl WebSocketServerClient {
@@ -200,6 +222,7 @@ impl WebSocketServer {
 
         let client_iterator = Arc::new(AtomicU64::new(0));
         let current_clients = Arc::new(AtomicUsize::new(0));
+        let handshake_slots = Arc::new(Semaphore::new(config.max_pending_handshakes.clamp(1, Semaphore::MAX_PERMITS)));
 
         // Accept thread
         let inner_client_iterator = client_iterator.clone();
@@ -210,9 +233,12 @@ impl WebSocketServer {
                 config.acceptor,
                 connection_sender.clone(),
                 connection_req_sender.clone(),
-                inner_client_iterator,
-                inner_current_clients,
-                max_clients,
+                WebSocketAcceptConfig {
+                    client_iterator: inner_client_iterator,
+                    current_clients: inner_current_clients,
+                    handshake_slots,
+                    max_clients,
+                },
             ))
             .abort_handle();
         Ok(Self {
@@ -256,11 +282,21 @@ impl WebSocketServer {
         acceptor: WebSocketAcceptor,
         connection_sender: crossbeam::channel::Sender<WebSocketServerClient>,
         connection_req_sender: crossbeam::channel::Sender<ConnectionRequest>,
-        client_iterator: Arc<AtomicU64>,
-        current_clients: Arc<AtomicUsize>,
-        max_clients: usize,
+        accept_config: WebSocketAcceptConfig,
     ) {
-        while let Ok((mut stream, _)) = socket.accept().await {
+        let WebSocketAcceptConfig {
+            client_iterator,
+            current_clients,
+            handshake_slots,
+            max_clients,
+        } = accept_config;
+        loop {
+            let (mut stream, _) = retry_accept(|| socket.accept()).await;
+            let Ok(handshake_permit) = handshake_slots.clone().try_acquire_owned() else {
+                stream.shutdown().await.ok();
+                log::debug!("Too many concurrent WebSocket handshakes, rejecting connection");
+                continue;
+            };
             let acceptor = acceptor.clone();
             let connection_sender = connection_sender.clone();
             let connection_req_sender = connection_req_sender.clone();
@@ -268,6 +304,7 @@ impl WebSocketServer {
             let client_iterator = client_iterator.clone();
 
             tokio::spawn(async move {
+                let _handshake_permit = handshake_permit;
                 let is_full = {
                     let current_clients = current_clients.load(Ordering::Relaxed);
                     // We allow 25% extra clients in case clients want to override their old sessions.
@@ -311,24 +348,31 @@ impl WebSocketServer {
             uri_sender.try_send(uri).ok();
             Ok(res)
         };
-        let make_server_client: Box<dyn FnOnce(u64, u64) -> WebSocketServerClient + Send + Sync> = match acceptor {
-            WebSocketAcceptor::Plain { has_tls_proxy: _ } => {
-                let socket = tokio_tungstenite::accept_hdr_async(conn, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-            #[cfg(feature = "ws-native-tls")]
-            WebSocketAcceptor::NativeTls(acceptor) => {
-                let tls_stream = acceptor.accept(conn).await?;
-                let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-            #[cfg(feature = "ws-rustls")]
-            WebSocketAcceptor::Rustls(acceptor) => {
-                let tls_stream = acceptor.accept(conn).await?;
-                let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
-                Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
-            }
-        };
+        // Only the handshake is timed. Once a connection request has been sent to the server, this task must wait for the
+        // result, otherwise the server will track a pending client that never resolves.
+        let make_server_client = tokio::time::timeout(HANDSHAKE_TIMEOUT, async move {
+            let make_server_client: Box<dyn FnOnce(u64, u64) -> WebSocketServerClient + Send + Sync> = match acceptor {
+                WebSocketAcceptor::Plain { has_tls_proxy: _ } => {
+                    let socket = tokio_tungstenite::accept_hdr_async(conn, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+                #[cfg(feature = "ws-native-tls")]
+                WebSocketAcceptor::NativeTls(acceptor) => {
+                    let tls_stream = acceptor.accept(conn).await?;
+                    let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+                #[cfg(feature = "ws-rustls")]
+                WebSocketAcceptor::Rustls(acceptor) => {
+                    let tls_stream = acceptor.accept(conn).await?;
+                    let socket = tokio_tungstenite::accept_hdr_async(tls_stream, callback).await?;
+                    Box::new(move |client_id, client_idx| WebSocketServerClient::new(socket, client_id, client_idx))
+                }
+            };
+            Ok::<_, Error>(make_server_client)
+        })
+        .await
+        .map_err(|_| Error::msg("WebSocket handshake timed out"))??;
 
         let Ok(uri) = uri_receiver.try_recv() else {
             return Ok(None);
@@ -688,6 +732,23 @@ impl ServerSocket for WebSocketServer {
     }
 }
 
+/// Accepts a connection, retrying after a delay if there is an error.
+///
+/// Errors such as running out of file descriptors are temporary, so they must not stop the server from accepting clients.
+/// The delay avoids a busy loop while the error persists.
+async fn retry_accept<T, F: Future<Output = std::io::Result<T>>>(mut accept: impl FnMut() -> F) -> T {
+    const RETRY_DELAY: Duration = Duration::from_millis(100);
+    loop {
+        match accept().await {
+            Ok(connection) => return connection,
+            Err(err) => {
+                log::warn!("Failed to accept WebSocket connection, retrying: {err}");
+                tokio::time::sleep(RETRY_DELAY).await;
+            }
+        }
+    }
+}
+
 fn extract_client_connection_req(uri: &Uri) -> Result<Vec<u8>, Error> {
     let Some(query) = uri.query() else {
         log::trace!("invalid uri query, dropping connection request...");
@@ -719,6 +780,28 @@ fn make_websocket_url(with_tls: bool, address: SocketAddr) -> Result<url::Url, (
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    fn connection_closed(stream: &tokio::net::TcpStream) -> bool {
+        let mut buffer = [0; 1];
+        match stream.try_read(&mut buffer) {
+            Ok(0) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => false,
+            Err(_) => true,
+            Ok(_) => false,
+        }
+    }
+
+    fn wait_for_close(stream: &tokio::net::TcpStream, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if connection_closed(stream) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        connection_closed(stream)
+    }
 
     #[test]
     fn websocket_server_exchanges_binary_packets() {
@@ -833,5 +916,82 @@ mod tests {
         let sources: Vec<_> = (0..BUDGET).map(|_| server.try_recv(&mut buffer).unwrap().1).collect();
         assert!(sources.contains(&addresses[0]));
         assert!(sources.contains(&addresses[1]), "second client was starved");
+    }
+
+    /// The default limit is independent of a low client limit, so a few stalled connections cannot block new clients.
+    #[test]
+    fn caps_in_flight_websocket_handshakes() {
+        const DEFAULT_LIMIT: usize = 256;
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let connect = || runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        let stalled: Vec<_> = (0..DEFAULT_LIMIT).map(|_| connect()).collect();
+        let excess = connect();
+
+        assert!(wait_for_close(&excess, Duration::from_secs(1)));
+        assert!(!stalled.iter().any(connection_closed));
+    }
+
+    #[test]
+    fn closes_a_stalled_websocket_handshake_after_five_seconds() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let stalled = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+
+        assert!(wait_for_close(&stalled, Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn completes_connection_after_server_stalls_longer_than_handshake_timeout() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let mut server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("{}?creq=request", server.url());
+        let client = runtime.spawn(async move { tokio_tungstenite::connect_async(url).await.unwrap() });
+        let _client = runtime.block_on(client).unwrap();
+
+        // The server does not evaluate the connection request until after the handshake timeout.
+        std::thread::sleep(HANDSHAKE_TIMEOUT + Duration::from_millis(500));
+
+        let mut buffer = [0u8; 128];
+        let (_, address) = server.try_recv(&mut buffer).unwrap();
+        server.send(address, b"accepted").unwrap();
+        server.connection_accepted(42, address);
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while server.clients.is_empty() && Instant::now() < deadline {
+            server.preupdate();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(server.clients.len(), 1);
+        assert!(server.pending_clients.is_empty());
+
+        server.disconnect(address);
+        server.postupdate();
+        assert_eq!(server.current_clients.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn pending_handshake_limit_is_configurable() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let mut config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 4);
+        config.max_pending_handshakes = 1;
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let first = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        let second = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+
+        assert!(wait_for_close(&second, Duration::from_secs(1)));
+        assert!(!connection_closed(&first));
+    }
+
+    #[test]
+    fn keeps_accepting_connections_after_accept_errors() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut results = vec![Ok(7), Err(ErrorKind::Other.into()), Err(ErrorKind::ConnectionAborted.into())];
+        let accepted = runtime.block_on(retry_accept(|| std::future::ready(results.pop().unwrap())));
+        assert_eq!(accepted, 7);
+        assert!(results.is_empty());
     }
 }
