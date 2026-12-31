@@ -210,8 +210,7 @@ fn add_wasm_ws_socket(
         let listen = SocketAddr::new(config.server_ip, config.wasm_ws_port);
         let ws_config = renet3_netcode::WebSocketServerConfig {
             acceptor,
-            listen,
-            max_clients: count,
+            ..renet3_netcode::WebSocketServerConfig::new(listen, count)
         };
         let handle = enfync::builtin::native::TokioHandle::adopt_or_default(); //todo: don't depend on tokio...
         let socket = renet3_netcode::WebSocketServer::new(ws_config, handle.0)
