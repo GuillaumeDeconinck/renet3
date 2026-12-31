@@ -140,7 +140,7 @@ mod tests {
             client.update(tick);
             transport.update(tick, &mut client).unwrap();
             while let Some(bytes) = client.receive_message(DefaultChannel::ReliableOrdered) {
-                match bincode::options().deserialize::<ServerMessages>(&bytes).unwrap() {
+                match postcard::from_bytes::<ServerMessages>(&bytes).unwrap() {
                     ServerMessages::InitClient { usernames } => {
                         assert_eq!(usernames.get(&client_id).map(String::as_str), Some("Alice"));
                         initialized = true;
@@ -154,7 +154,7 @@ mod tests {
                 }
             }
             if initialized && !sent {
-                let message = bincode::options().serialize(&ClientMessages::Text("Hello".into())).unwrap();
+                let message = postcard::to_allocvec(&ClientMessages::Text("Hello".into())).unwrap();
                 client.send_message(DefaultChannel::ReliableOrdered, message);
                 sent = true;
             }
