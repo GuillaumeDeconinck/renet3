@@ -121,7 +121,7 @@ fn run_renet_server(mut transport: NetcodeServerTransport) {
             match event {
                 ServerEvent::ClientConnected { client_id } => {
                     info!("Client {} connected.", client_id);
-                    let _ = server.send_message(client_id, DefaultChannel::ReliableUnordered, b"Welcome to the server!".to_vec());
+                    server.send_message(client_id, DefaultChannel::ReliableUnordered, b"Welcome to the server!".to_vec());
                 }
                 ServerEvent::ClientDisconnected { client_id, reason } => {
                     info!("Client {} disconnected: {}", client_id, reason);

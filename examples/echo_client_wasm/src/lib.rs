@@ -114,8 +114,7 @@ impl ChatApplication {
     }
 
     pub fn send_message(&mut self, message: &str) {
-        let _ = self
-            .renet_client
+        self.renet_client
             .send_message(DefaultChannel::ReliableUnordered, message.as_bytes().to_vec());
     }
 

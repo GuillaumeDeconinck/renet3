@@ -167,9 +167,7 @@ fn client(server_addr: SocketAddr, username: Username) {
 
         if client.is_connected() {
             match stdin_channel.try_recv() {
-                Ok(text) => {
-                    let _ = client.send_message(DefaultChannel::ReliableOrdered, text.as_bytes().to_vec());
-                }
+                Ok(text) => client.send_message(DefaultChannel::ReliableOrdered, text.as_bytes().to_vec()),
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => panic!("Channel disconnected"),
             }
