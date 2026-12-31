@@ -2,6 +2,7 @@
 name = "echo_client_wt"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.101"
 description = "Client example transport for WebTransport"
 publish = false
 

@@ -17,6 +17,10 @@ This fork has not yet incorporated the fixes identified during its initial
 review. In particular, review the networking code before exposing a server to
 untrusted clients.
 
+The repository pins Rust 1.101.0, and its packages require Rust 1.101 or newer.
+The pin applies when working in this checkout; downstream projects choose their
+own toolchain and must meet the packages' minimum Rust version.
+
 ## Using the fork
 
 To use the core and UDP transport

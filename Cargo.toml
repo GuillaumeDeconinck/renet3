@@ -12,4 +12,4 @@ members = [
   "renetcode3",
 ]
 exclude = ["examples/echo_client_wasm"]
-resolver = "2"
+resolver = "3"
