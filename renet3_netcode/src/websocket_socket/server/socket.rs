@@ -719,6 +719,28 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    fn connection_closed(stream: &tokio::net::TcpStream) -> bool {
+        let mut buffer = [0; 1];
+        match stream.try_read(&mut buffer) {
+            Ok(0) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => false,
+            Err(_) => true,
+            Ok(_) => false,
+        }
+    }
+
+    fn wait_for_close(stream: &tokio::net::TcpStream, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if connection_closed(stream) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        connection_closed(stream)
+    }
+
     #[test]
     fn websocket_server_exchanges_binary_packets() {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
@@ -770,5 +792,28 @@ mod tests {
         server.disconnect(address);
         server.postupdate();
         assert!(server.send(address, b"after disconnect").is_err());
+    }
+
+    #[test]
+    fn caps_in_flight_websocket_handshakes_at_max_clients() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let first = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+        runtime.block_on(async { tokio::time::sleep(Duration::from_millis(20)).await });
+        let second = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+
+        assert!(wait_for_close(&second, Duration::from_secs(1)));
+        assert!(!connection_closed(&first));
+    }
+
+    #[test]
+    fn closes_a_stalled_websocket_handshake_after_five_seconds() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let stalled = runtime.block_on(tokio::net::TcpStream::connect(server.addr)).unwrap();
+
+        assert!(wait_for_close(&stalled, Duration::from_secs(7)));
     }
 }
