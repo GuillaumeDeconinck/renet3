@@ -94,7 +94,7 @@ pub fn encrypt_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], key: &[u8; 
 /// `getrandom` documentation for details.
 pub fn generate_random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
-    getrandom::getrandom(&mut bytes).expect("operating system randomness unavailable");
+    getrandom::fill(&mut bytes).expect("operating system randomness unavailable");
     bytes
 }
 

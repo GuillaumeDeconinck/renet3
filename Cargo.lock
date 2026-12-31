@@ -3863,7 +3863,7 @@ dependencies = [
  "futures",
  "futures-channel",
  "futures-util",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "hmac-sha256",
  "http",
  "js-sys",
@@ -3897,7 +3897,7 @@ name = "renet3_setup"
 version = "1.0.2"
 dependencies = [
  "enfync",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "log",
  "renet3",
  "renet3_netcode",
@@ -3933,7 +3933,7 @@ name = "renetcode3"
 version = "1.0.2"
 dependencies = [
  "chacha20poly1305",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "log",
 ]
 
