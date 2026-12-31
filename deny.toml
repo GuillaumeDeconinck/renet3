@@ -15,6 +15,8 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+# Certificate data included by reqwest's TLS verifier, not a general license allowance.
+exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]
 
 [advisories]
 version = 2
