@@ -771,4 +771,49 @@ mod tests {
         server.postupdate();
         assert!(server.send(address, b"after disconnect").is_err());
     }
+
+    /// Packets are expected to be delivered reliably, so they must not be dropped silently if the client stops reading.
+    #[test]
+    fn disconnects_client_when_outgoing_queue_fills() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 1);
+        let mut server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("{}?creq=request", server.url());
+        let client = runtime.spawn(async move { tokio_tungstenite::connect_async(url).await.unwrap().0 });
+        let mut client = runtime.block_on(client).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 128];
+        let address = loop {
+            if let Ok((_, address)) = server.try_recv(&mut buffer) {
+                break address;
+            }
+            assert!(Instant::now() < deadline, "connection request timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        server.send(address, b"accepted").unwrap();
+        server.connection_accepted(42, address);
+        while server.clients.is_empty() {
+            assert!(Instant::now() < deadline, "client connection timed out");
+            server.preupdate();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        // Send far more than the queue and socket buffers can hold without the client reading anything.
+        let error = (0..50_000).find_map(|_| server.send(address, &[0; 1200]).err());
+        let Some(NetcodeTransportError::IO(error)) = error else {
+            panic!("packets were dropped without an error");
+        };
+        assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
+
+        // The client and its connection are cleaned up.
+        server.postupdate();
+        assert!(server.clients.is_empty());
+        assert_eq!(server.current_clients.load(Ordering::Relaxed), 0);
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async { while let Some(Ok(_)) = client.next().await {} })
+                .await
+                .expect("connection was not closed");
+        });
+    }
 }
