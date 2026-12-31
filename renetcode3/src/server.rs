@@ -702,6 +702,28 @@ impl NetcodeServer {
                         }
                         return Ok(ServerResult::None);
                     }
+                    // The client repeats its response until it receives a keepalive, so the previous one was lost. Clients
+                    // ignore payloads until then, and idle keepalives aren't sent if there are payloads.
+                    Packet::Response { .. } if !client.confirmed => {
+                        let packet = Packet::KeepAlive {
+                            max_clients: self.max_clients as u32,
+                            client_index: slot as u32,
+                        };
+                        let len = packet.encode(
+                            &mut self.out,
+                            self.protocol_id,
+                            Some((client.sequence, &client.send_key)),
+                            self.sockets[socket_id].needs_encryption,
+                        )?;
+                        client.sequence += 1;
+                        client.last_packet_send_time = self.current_time;
+
+                        return Ok(ServerResult::PacketToSend {
+                            socket_id,
+                            addr,
+                            payload: &mut self.out[..len],
+                        });
+                    }
                     _ => return Ok(ServerResult::None),
                 },
                 _ => return Ok(ServerResult::None),
