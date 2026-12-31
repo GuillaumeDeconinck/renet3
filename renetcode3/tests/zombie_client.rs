@@ -14,6 +14,12 @@ fn client_addr() -> SocketAddr {
 
 /// A server with one client connected from `client_addr()`, and the slot it holds.
 fn server_with_a_connected_client() -> (NetcodeServer, usize) {
+    let (server, slot, _, _) = connect_client();
+    (server, slot)
+}
+
+/// Returns a server, the slot of its connected client, the client, and the handshake response that the client sent.
+fn connect_client() -> (NetcodeServer, usize, NetcodeClient, Vec<u8>) {
     let mut server = NetcodeServer::new(ServerConfig {
         current_time: Duration::ZERO,
         max_token_lifetime: 30,
@@ -44,6 +50,7 @@ fn server_with_a_connected_client() -> (NetcodeServer, usize) {
     };
     client.update(Duration::ZERO);
     let (response, _) = client.generate_ping().unwrap();
+    let sent_response = response.to_vec();
     match server.process_packet(0, client_addr(), response) {
         ServerResult::ClientConnected { payload, .. } => client.process_packet(payload),
         other => panic!("expected ClientConnected, got {other:?}"),
@@ -55,7 +62,7 @@ fn server_with_a_connected_client() -> (NetcodeServer, usize) {
         .find(|(_, id)| *id == CLIENT_ID)
         .unwrap()
         .0;
-    (server, slot)
+    (server, slot, client, sent_response)
 }
 
 /// Control: a client that sends nothing is let go after its timeout.
@@ -85,4 +92,46 @@ fn unchecked_bytes_keep_a_silent_client_from_timing_out() {
     }
     // Client disconnects after timeout.
     assert!(!server.is_client_connected(CLIENT_ID));
+}
+
+/// Handshake responses have no replay protection, so an observer can resend one from the client's address.
+#[test]
+fn replayed_responses_keep_a_silent_client_from_timing_out() {
+    for confirmed in [false, true] {
+        let (mut server, slot, mut client, response) = connect_client();
+        if confirmed {
+            let (_, packet) = client.generate_payload_packet(&[1]).unwrap();
+            assert!(matches!(
+                server.process_packet(0, client_addr(), packet),
+                ServerResult::Payload { .. }
+            ));
+        }
+        for _ in 0..(TIMEOUT_SECONDS + 1) {
+            server.update(Duration::from_secs(1));
+            let _ = server.process_packet(0, client_addr(), &mut response.clone());
+            let _ = server.update_client(slot, CLIENT_ID);
+        }
+        // Client disconnects after timeout.
+        assert!(!server.is_client_connected(CLIENT_ID), "confirmed: {confirmed}");
+    }
+}
+
+/// Control: payloads and keepalives from the client prevent the timeout.
+#[test]
+fn an_active_client_does_not_time_out() {
+    for send_payloads in [false, true] {
+        let (mut server, slot, mut client, _) = connect_client();
+        for _ in 0..(3 * TIMEOUT_SECONDS) {
+            server.update(Duration::from_secs(1));
+            // Keeps the client connected without receiving packets, and lets it send a keepalive.
+            client.update(Duration::from_millis(300));
+            let packet = match send_payloads {
+                true => client.generate_payload_packet(&[1]).unwrap().1,
+                false => client.generate_ping().unwrap().0,
+            };
+            let _ = server.process_packet(0, client_addr(), packet);
+            assert_eq!(server.update_client(slot, CLIENT_ID), ServerResult::None);
+        }
+        assert!(server.is_client_connected(CLIENT_ID));
+    }
 }
