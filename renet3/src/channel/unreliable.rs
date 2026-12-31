@@ -387,6 +387,27 @@ mod tests {
     }
 
     #[test]
+    fn ordered_substrate_keeps_overflow_messages_in_order() {
+        let mut send = SendChannelUnreliable::new(0, 100, true);
+        for value in [1, 2, 3] {
+            send.send_message(Bytes::from(vec![value]));
+        }
+
+        let mut available_bytes = 1;
+        {
+            let packets = send.get_packets_to_send(&mut available_bytes);
+            assert_eq!(packets.len(), 1);
+        }
+
+        let mut available_bytes = 10;
+        let packets = send.get_packets_to_send(&mut available_bytes);
+        let Packet::SmallUnreliable { messages, .. } = &packets[0] else {
+            unreachable!();
+        };
+        assert_eq!(messages, &vec![Bytes::from_static(&[2]), Bytes::from_static(&[3])]);
+    }
+
+    #[test]
     fn small_packet_max_size() {
         let mut available_bytes = u64::MAX;
         let mut send = SendChannelUnreliable::new(0, usize::MAX, false);
