@@ -1,5 +1,5 @@
-use chacha20poly1305::aead::{OsRng, rand_core::RngCore};
-use chacha20poly1305::{AeadInPlace, ChaCha20Poly1305, Error as CryptoError, Key, KeyInit, Nonce, Tag, XChaCha20Poly1305, XNonce};
+use chacha20poly1305::aead::AeadInOut;
+use chacha20poly1305::{ChaCha20Poly1305, Error as CryptoError, Key, KeyInit, Nonce, Tag, XChaCha20Poly1305, XNonce};
 
 use crate::{ENCODED_PACKET_TAG_BYTES, NETCODE_MAC_BYTES};
 
@@ -25,26 +25,26 @@ pub fn dencrypted_in_place(buffer: &mut [u8], sequence: u64, private_key: &[u8; 
     nonce[4..12].copy_from_slice(&sequence.to_le_bytes());
     let nonce = Nonce::from(nonce);
     let (buffer, tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
-    let tag = Tag::from_slice(tag);
+    let tag = Tag::try_from(&*tag).map_err(|_| CryptoError)?;
 
-    let key = Key::from_slice(private_key);
+    let key = <&Key>::from(private_key);
     let cipher = ChaCha20Poly1305::new(key);
 
-    cipher.decrypt_in_place_detached(&nonce, aad, buffer, tag)
+    cipher.decrypt_inout_detached(&nonce, aad, buffer.into(), &tag)
 }
 
 pub fn dencrypted_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], private_key: &[u8; 32], aad: &[u8]) -> Result<(), CryptoError> {
     if buffer.len() < NETCODE_MAC_BYTES {
         return Err(CryptoError);
     }
-    let xnonce = XNonce::from_slice(xnonce);
+    let xnonce = <&XNonce>::from(xnonce);
     let (buffer, tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
-    let tag = Tag::from_slice(tag);
+    let tag = Tag::try_from(&*tag).map_err(|_| CryptoError)?;
 
-    let key = Key::from_slice(private_key);
+    let key = <&Key>::from(private_key);
     let cipher = XChaCha20Poly1305::new(key);
 
-    cipher.decrypt_in_place_detached(xnonce, aad, buffer, tag)
+    cipher.decrypt_inout_detached(xnonce, aad, buffer.into(), &tag)
 }
 
 pub fn encode_in_place(buffer: &mut [u8], protocol_id: u64) -> Result<(), ()> {
@@ -65,9 +65,9 @@ pub fn encrypt_in_place(buffer: &mut [u8], sequence: u64, key: &[u8; 32], aad: &
     let nonce = Nonce::from(nonce);
     let (buffer, buffer_tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
 
-    let key = Key::from_slice(key);
+    let key = <&Key>::from(key);
     let cipher = ChaCha20Poly1305::new(key);
-    let tag = cipher.encrypt_in_place_detached(&nonce, aad, buffer)?;
+    let tag = cipher.encrypt_inout_detached(&nonce, aad, buffer.into())?;
     buffer_tag.copy_from_slice(&tag);
 
     Ok(())
@@ -79,10 +79,10 @@ pub fn encrypt_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], key: &[u8; 
     }
     let (buffer, buffer_tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
 
-    let xnonce = XNonce::from_slice(xnonce);
-    let key = Key::from_slice(key);
+    let xnonce = <&XNonce>::from(xnonce);
+    let key = <&Key>::from(key);
     let cipher = XChaCha20Poly1305::new(key);
-    let tag = cipher.encrypt_in_place_detached(xnonce, aad, buffer)?;
+    let tag = cipher.encrypt_inout_detached(xnonce, aad, buffer.into())?;
     buffer_tag.copy_from_slice(&tag);
 
     Ok(())
@@ -94,7 +94,7 @@ pub fn encrypt_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], key: &[u8; 
 /// `getrandom` documentation for details.
 pub fn generate_random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
-    OsRng.fill_bytes(&mut bytes);
+    getrandom::getrandom(&mut bytes).expect("operating system randomness unavailable");
     bytes
 }
 
@@ -128,5 +128,38 @@ mod tests {
         encrypt_in_place(&mut data, sequence, key, aad).unwrap();
         dencrypted_in_place(&mut data, sequence, key, aad).unwrap();
         assert_eq!(&data[..data_len], b"some packet data");
+    }
+
+    #[test]
+    fn legacy_ciphertexts_and_authentication() {
+        // Fixtures generated with chacha20poly1305 0.10.1, the previous dependency.
+        let key = b"an example very very secret key.";
+        let aad = b"test";
+        let packet = [
+            218, 206, 148, 186, 155, 196, 186, 185, 103, 140, 250, 188, 238, 53, 225, 35, 167, 89, 171, 219, 23, 230, 44, 89, 254, 180, 78,
+            118, 16, 19, 253, 166,
+        ];
+        let token = [
+            26, 138, 11, 188, 110, 235, 7, 185, 98, 75, 129, 202, 125, 0, 52, 30, 255, 23, 42, 209, 219, 194, 130, 71, 116, 53, 223, 189,
+            52, 13, 149, 219,
+        ];
+        let mut plain = b"some packet data".to_vec();
+        plain.extend_from_slice(&[0; NETCODE_MAC_BYTES]);
+        let mut encrypted = plain.clone();
+        encrypt_in_place(&mut encrypted, 2, key, aad).unwrap();
+        assert_eq!(encrypted, packet);
+        dencrypted_in_place(&mut encrypted, 2, key, aad).unwrap();
+        assert_eq!(&encrypted[..16], &plain[..16]);
+        let mut encrypted = plain;
+        encrypt_in_place_xnonce(&mut encrypted, &[7; 24], key, aad).unwrap();
+        assert_eq!(encrypted, token);
+        dencrypted_in_place_xnonce(&mut encrypted, &[7; 24], key, aad).unwrap();
+        assert_eq!(&encrypted[..16], b"some packet data");
+        let mut tampered = packet;
+        tampered[0] ^= 1;
+        assert!(dencrypted_in_place(&mut tampered, 2, key, aad).is_err());
+        let mut tampered = token;
+        tampered[31] ^= 1;
+        assert!(dencrypted_in_place_xnonce(&mut tampered, &[7; 24], key, aad).is_err());
     }
 }
