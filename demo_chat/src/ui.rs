@@ -75,7 +75,7 @@ pub fn draw_host_commands(ui: &mut Ui, chat_server: &mut ChatServer) {
 
 pub fn draw_main_screen(ui_state: &mut UiState, state: &mut AppState, ui: &mut Ui) {
     egui::CentralPanel::default().show(ui, |ui| {
-        egui::Area::new("buttons".into())
+        egui::Area::new(egui::Id::unique("buttons"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ui.ctx(), |ui| {
                 ui.set_width(300.);
