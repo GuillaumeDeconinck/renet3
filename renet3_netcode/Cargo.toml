@@ -4,6 +4,7 @@ version = "1.0.2"
 authors = ["koe <ukoe@protonmail.com>"]
 description = "Netcode integration for renet3"
 edition = "2024"
+rust-version = "1.101"
 keywords = ["gamedev", "networking"]
 license = "MIT OR Apache-2.0"
 readme = "../README.md"
