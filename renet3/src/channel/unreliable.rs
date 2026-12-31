@@ -129,7 +129,7 @@ impl SendChannelUnreliable {
             }
         }
 
-        for message in overflow_messages {
+        for message in overflow_messages.into_iter().rev() {
             self.memory_usage_bytes += message.len();
             self.unreliable_messages.push_front(message);
         }
