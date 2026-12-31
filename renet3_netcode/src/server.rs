@@ -347,11 +347,7 @@ fn handle_server_result(server_result: ServerResult, sockets: &mut [Box<dyn Serv
 }
 
 #[cfg(test)]
-<<<<<<< HEAD
-mod tests {
-=======
 mod receive_budget_tests {
->>>>>>> origin/main
     use super::*;
     use std::sync::{
         Arc,
@@ -359,15 +355,6 @@ mod receive_budget_tests {
     };
 
     #[derive(Debug)]
-<<<<<<< HEAD
-    struct ErrorThenWouldBlockSocket {
-        error: io::ErrorKind,
-        receive_calls: Arc<AtomicUsize>,
-        addr: SocketAddr,
-    }
-
-    impl ServerSocket for ErrorThenWouldBlockSocket {
-=======
     struct PacketBatchSocket {
         packets_remaining: usize,
         packets_returned: Arc<AtomicUsize>,
@@ -375,7 +362,6 @@ mod receive_budget_tests {
     }
 
     impl ServerSocket for PacketBatchSocket {
->>>>>>> origin/main
         fn is_encrypted(&self) -> bool {
             false
         }
@@ -403,20 +389,12 @@ mod receive_budget_tests {
         fn preupdate(&mut self) {}
 
         fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-<<<<<<< HEAD
-            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                Err(self.error.into())
-            } else {
-                Err(io::ErrorKind::WouldBlock.into())
-            }
-=======
             if self.packets_remaining == 0 {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
             self.packets_remaining -= 1;
             self.packets_returned.fetch_add(1, Ordering::Relaxed);
             Ok((0, self.addr))
->>>>>>> origin/main
         }
 
         fn postupdate(&mut self) {}
@@ -426,16 +404,6 @@ mod receive_budget_tests {
         }
     }
 
-<<<<<<< HEAD
-    /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
-    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
-        const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
-        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
-        let receive_calls = Arc::new(AtomicUsize::new(0));
-        let socket = ErrorThenWouldBlockSocket {
-            error,
-            receive_calls: Arc::clone(&receive_calls),
-=======
     #[test]
     fn receives_at_most_256_packets_per_socket_per_update() {
         let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
@@ -443,7 +411,6 @@ mod receive_budget_tests {
         let socket = PacketBatchSocket {
             packets_remaining: 300,
             packets_returned: Arc::clone(&packets_returned),
->>>>>>> origin/main
             addr,
         };
         let mut transport = NetcodeServerTransport::new(
@@ -453,18 +420,107 @@ mod receive_budget_tests {
                 max_clients: 1,
                 protocol_id: 7,
                 socket_addresses: vec![vec![addr]],
-<<<<<<< HEAD
-                authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
-=======
                 authentication: ServerAuthentication::Unsecure,
->>>>>>> origin/main
             },
             socket,
         )
         .unwrap();
         let mut server = RenetServer::new(renet3::ConnectionConfig::test());
 
-<<<<<<< HEAD
+        transport.update(Duration::ZERO, &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 256);
+
+        transport.set_max_packets_per_update(10);
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 266);
+
+        transport.set_max_packets_per_update(256);
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct ErrorThenWouldBlockSocket {
+        error: io::ErrorKind,
+        receive_calls: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for ErrorThenWouldBlockSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(self.error.into())
+            } else {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
+    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
+        const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let receive_calls = Arc::new(AtomicUsize::new(0));
+        let socket = ErrorThenWouldBlockSocket {
+            error,
+            receive_calls: Arc::clone(&receive_calls),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
         let result = transport.update(Duration::ZERO, &mut server);
         (result, receive_calls.load(Ordering::Relaxed))
     }
@@ -483,17 +539,5 @@ mod receive_budget_tests {
         let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset);
         assert!(result.is_ok());
         assert_eq!(receive_calls, 2);
-=======
-        transport.update(Duration::ZERO, &mut server).unwrap();
-        assert_eq!(packets_returned.load(Ordering::Relaxed), 256);
-
-        transport.set_max_packets_per_update(10);
-        transport.update(Duration::from_millis(16), &mut server).unwrap();
-        assert_eq!(packets_returned.load(Ordering::Relaxed), 266);
-
-        transport.set_max_packets_per_update(256);
-        transport.update(Duration::from_millis(16), &mut server).unwrap();
-        assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
->>>>>>> origin/main
     }
 }
