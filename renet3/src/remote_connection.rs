@@ -1167,6 +1167,7 @@ impl RenetClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::packet::SLICE_SIZE;
 
     #[test]
     fn pending_acks() {
@@ -1400,5 +1401,37 @@ mod tests {
                 assert_eq!(c1.pending_acks.iter().map(|r| r.end - r.start).sum::<u64>(), 1); // Ack w/ sequence 2
             }
         }
+    }
+
+    /// Reliable channels on an ordered reliable transport must make progress even if another channel uses part of the
+    /// budget every tick, otherwise a message that fits the budget can be delayed forever.
+    #[test]
+    fn ordered_substrate_message_is_not_starved_by_other_channels() {
+        let mut config = ConnectionConfig::test();
+        config.available_bytes_per_tick = 3 * SLICE_SIZE as u64;
+        let mut sender = RenetClient::new(config.clone(), true);
+        let mut receiver = RenetClient::new_from_server(config, true);
+        sender.set_connected();
+        receiver.set_connected();
+
+        let large = Bytes::from(vec![7; 3 * SLICE_SIZE]);
+        let small = Bytes::from_static(b"after");
+        sender.send_message(DefaultChannel::ReliableOrdered, large.clone());
+        sender.send_message(DefaultChannel::ReliableOrdered, small.clone());
+
+        let mut received = Vec::new();
+        for _ in 0..100 {
+            sender.update(Duration::from_millis(16));
+            receiver.update(Duration::from_millis(16));
+            sender.send_message(DefaultChannel::Unreliable, Bytes::from_static(&[1]));
+            for packet in sender.get_packets_to_send() {
+                receiver.process_packet(packet);
+            }
+            while let Some(message) = receiver.receive_message(DefaultChannel::ReliableOrdered) {
+                received.push(message);
+            }
+        }
+
+        assert!(received == [large, small], "received {} of 2 messages in order", received.len());
     }
 }
