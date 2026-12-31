@@ -44,9 +44,13 @@ pub struct NetcodeServerTransport {
     sockets: Vec<Box<dyn ServerSocket>>,
     netcode_server: NetcodeServer,
     buffer: [u8; NETCODE_MAX_PACKET_BYTES],
+    max_packets_per_update: usize,
 }
 
 impl NetcodeServerTransport {
+    /// Default for [`Self::set_max_packets_per_update`].
+    pub const DEFAULT_MAX_PACKETS_PER_UPDATE: usize = 256;
+
     /// Makes a new server transport that uses `netcode` for managing connections and data flow.
     pub fn new(server_config: ServerSetupConfig, socket: impl ServerSocket) -> Result<Self, std::io::Error> {
         Self::new_with_sockets(server_config, vec![BoxedSocket::new(socket)])
@@ -93,6 +97,7 @@ impl NetcodeServerTransport {
             sockets,
             netcode_server: NetcodeServer::new(server_config),
             buffer: [0; NETCODE_MAX_PACKET_BYTES],
+            max_packets_per_update: Self::DEFAULT_MAX_PACKETS_PER_UPDATE,
         })
     }
 
@@ -121,6 +126,19 @@ impl NetcodeServerTransport {
     /// return a higher value than [`NetcodeServerTransport::max_clients()`].
     pub fn set_max_clients(&mut self, max_clients: usize) {
         self.netcode_server.set_max_clients(max_clients);
+    }
+
+    /// Returns the maximum number of packets received from each socket per [`Self::update`].
+    pub fn max_packets_per_update(&self) -> usize {
+        self.max_packets_per_update
+    }
+
+    /// Sets the maximum number of packets received from each socket per [`Self::update`].
+    ///
+    /// The limit is shared by all clients of a socket. Remaining packets are left in the socket for the next update, so
+    /// raise this if the server has many clients or a low tick rate. Values below 1 are treated as 1.
+    pub fn set_max_packets_per_update(&mut self, max_packets: usize) {
+        self.max_packets_per_update = max_packets.max(1);
     }
 
     /// Returns current number of clients connected.
@@ -164,7 +182,7 @@ impl NetcodeServerTransport {
         for socket_id in 0..self.sockets.len() {
             self.sockets[socket_id].preupdate();
 
-            for _ in 0..256 {
+            for _ in 0..self.max_packets_per_update {
                 match self.sockets[socket_id].try_recv(&mut self.buffer) {
                     Ok((len, addr)) => {
                         let server_result = self.netcode_server.process_packet(socket_id, addr, &mut self.buffer[..len]);
@@ -411,6 +429,11 @@ mod receive_budget_tests {
         transport.update(Duration::ZERO, &mut server).unwrap();
         assert_eq!(packets_returned.load(Ordering::Relaxed), 256);
 
+        transport.set_max_packets_per_update(10);
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 266);
+
+        transport.set_max_packets_per_update(256);
         transport.update(Duration::from_millis(16), &mut server).unwrap();
         assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
     }
