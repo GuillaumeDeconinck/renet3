@@ -12,10 +12,6 @@ edition = "2024"
 all-features = true
 rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
-[features]
-bevy = ["dep:bevy_ecs"]
-
 [dependencies]
 renet3 = { path = "../renet3", version = "1.0.2" }
 egui = "0.36"
-bevy_ecs = { version = "0.20", optional = true }

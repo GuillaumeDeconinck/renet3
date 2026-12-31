@@ -12,15 +12,10 @@ edition = "2024"
 all-features = true
 rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
-[features]
-# Enable bevy integration
-bevy = ["dep:bevy_ecs"]
-
 [dependencies]
 renet3 = { path = "../renet3", version = "1.0.2" }
 steamworks = "0.13"
 log = "0.4.19"
-bevy_ecs = { version = "0.20", optional = true }
 
 [dev-dependencies]
 env_logger = "0.11"

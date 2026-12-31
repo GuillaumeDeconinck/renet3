@@ -23,7 +23,6 @@ renet3_netcode = { path = "../renet3_netcode", version = "1.0.2", optional = tru
   "serde",
 ] }
 
-bevy_ecs = { version = "0.20", optional = true }
 enfync = { version = "0.1", default-features = false, optional = true }
 rustls = { version = "0.23", optional = true }
 rustls-pki-types = { version = "1.7", optional = true }
@@ -56,8 +55,6 @@ server_full = [
   "ws_server_transport",
 ]
 
-# Enables bevy integration
-bevy = ["dep:bevy_ecs", "renet3/bevy", "renet3_netcode/bevy"]
 
 # Re-exports of renet3_netcode features
 netcode = ["dep:renet3_netcode"]
