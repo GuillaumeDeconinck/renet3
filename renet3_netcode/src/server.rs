@@ -193,6 +193,7 @@ impl NetcodeServerTransport {
                     Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
                     Err(e) => {
                         transport_errors.push(e.into());
+                        break;
                     }
                 };
             }
@@ -436,5 +437,107 @@ mod receive_budget_tests {
         transport.set_max_packets_per_update(256);
         transport.update(Duration::from_millis(16), &mut server).unwrap();
         assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct ErrorThenWouldBlockSocket {
+        error: io::ErrorKind,
+        receive_calls: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for ErrorThenWouldBlockSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(self.error.into())
+            } else {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
+    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
+        const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let receive_calls = Arc::new(AtomicUsize::new(0));
+        let socket = ErrorThenWouldBlockSocket {
+            error,
+            receive_calls: Arc::clone(&receive_calls),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        let result = transport.update(Duration::ZERO, &mut server);
+        (result, receive_calls.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn stops_receiving_from_socket_after_nonrecoverable_error() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::Other);
+        assert!(result.is_err());
+        assert_eq!(receive_calls, 1);
+    }
+
+    /// Windows reports `ConnectionReset` on a UDP socket when an earlier send reached a closed port. It must not prevent
+    /// receiving packets from other clients.
+    #[test]
+    fn keeps_receiving_from_socket_after_connection_reset() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset);
+        assert!(result.is_ok());
+        assert_eq!(receive_calls, 2);
     }
 }
