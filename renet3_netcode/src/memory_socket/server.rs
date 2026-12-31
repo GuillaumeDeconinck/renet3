@@ -63,24 +63,22 @@ impl ServerSocket for MemorySocketServer {
     fn connection_denied(&mut self, _: SocketAddr) {}
     fn connection_accepted(&mut self, _: u64, _: SocketAddr) {}
     fn disconnect(&mut self, _: SocketAddr) {}
-    fn preupdate(&mut self) {
-        self.drain_index = 0;
-    }
+    fn preupdate(&mut self) {}
 
     fn try_recv(&mut self, buffer: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
-        loop {
-            if self.drain_index >= self.clients.len() {
-                return Err(std::io::Error::from(ErrorKind::WouldBlock));
-            }
-
+        // Take one packet per client before moving to the next one, so a busy client cannot consume the caller's
+        // entire receive budget.
+        let num_clients = self.clients.len();
+        for _ in 0..num_clients {
             let client = &mut self.clients[self.drain_index];
+            self.drain_index = (self.drain_index + 1) % num_clients;
             if let Ok(packet) = client.1.receiver.try_recv() {
                 buffer[..packet.len].copy_from_slice(&packet.bytes[..packet.len]);
                 return Ok((packet.len, in_memory_client_addr(client.0)));
             };
-
-            self.drain_index += 1;
         }
+
+        Err(std::io::Error::from(ErrorKind::WouldBlock))
     }
 
     fn postupdate(&mut self) {}
@@ -107,5 +105,29 @@ impl ServerSocket for MemorySocketServer {
             .map_err(|_| std::io::Error::from(ErrorKind::ConnectionAborted))?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ClientSocket, new_memory_sockets};
+
+    #[test]
+    fn busy_client_does_not_starve_other_clients() {
+        let (mut server, mut clients) = new_memory_sockets(vec![0, 1], false, false);
+        for _ in 0..10 {
+            clients[0].send(in_memory_server_addr(), b"busy").unwrap();
+        }
+        clients[1].send(in_memory_server_addr(), b"quiet").unwrap();
+
+        // Two receives are enough to reach both clients, even across updates.
+        let mut buffer = [0u8; NETCODE_MAX_PACKET_BYTES];
+        let mut sources = Vec::new();
+        for _ in 0..2 {
+            server.preupdate();
+            sources.push(server.try_recv(&mut buffer).unwrap().1);
+        }
+        assert_eq!(sources, [in_memory_client_addr(0), in_memory_client_addr(1)]);
     }
 }

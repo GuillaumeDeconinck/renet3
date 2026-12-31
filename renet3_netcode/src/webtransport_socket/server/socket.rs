@@ -232,6 +232,8 @@ pub struct WebTransportServer {
 
     closed: bool,
     current_clients: Arc<AtomicUsize>,
+    /// Client index where the next receive starts. Persists across updates so clients are served round-robin even if
+    /// the caller stops receiving before all clients are drained.
     recv_index: u64,
 }
 
@@ -572,9 +574,6 @@ impl ServerSocket for WebTransportServer {
                 }
             }
         }
-
-        // Prep for receiving.
-        self.recv_index = 0;
     }
 
     fn try_recv(&mut self, buffer: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
@@ -606,22 +605,24 @@ impl ServerSocket for WebTransportServer {
         }
 
         // Search for the next-available message from accepted connections.
+        // - Take one packet per client before moving to the next one, so a client that keeps its queue full cannot
+        //   consume the caller's entire receive budget.
         let start_index = self.recv_index;
         let end_index = self.client_iterator.load(Ordering::Relaxed);
-        for (client_idx, client_data) in self.clients.range((Included(&start_index), Excluded(&end_index))) {
-            // Try to get a message from this client.
-            if let Ok(packet) = client_data.reader_receiver.try_recv() {
+        for range in [(Included(start_index), Excluded(end_index)), (Included(0), Excluded(start_index))] {
+            for (client_idx, client_data) in self.clients.range(range) {
+                let Ok(packet) = client_data.reader_receiver.try_recv() else {
+                    continue;
+                };
                 if packet.len() > buffer.len() {
                     debug!("Payload for {} is too large {}, disconnecting client", client_idx, packet.len());
                     self.lost_clients.insert(*client_idx); //want to call .disconnect() but can't take mut access to self
                     continue;
                 }
                 buffer[..packet.len()].copy_from_slice(&packet[..]);
+                self.recv_index = client_idx + 1;
                 return Ok((packet.len(), client_idx_to_addr(*client_idx)));
-            };
-
-            // Update so the next time `try_recv` is called this client will be ignored (since it just failed to recv).
-            self.recv_index = client_idx + 1;
+            }
         }
 
         // End condition after all clients have been drained.
@@ -779,5 +780,70 @@ mod tests {
         server.disconnect(address);
         server.postupdate();
         assert!(server.send(address, b"after disconnect").is_err());
+    }
+
+    #[test]
+    fn webtransport_flooding_client_does_not_starve_other_clients() {
+        const BUDGET: usize = 256;
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let (config, certificate_hash) = WebTransportServerConfig::new_selfsigned("127.0.0.1:0".parse().unwrap(), 4).unwrap();
+        let mut server = WebTransportServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("https://{}?creq=request", server.addr().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 128];
+
+        // The first client floods the server, the second one sends a single packet.
+        let mut addresses = Vec::new();
+        for client_id in 0..2u64 {
+            let url = url.clone();
+            let hash = certificate_hash.hash;
+            runtime.spawn(async move {
+                let config = wtransport::ClientConfig::builder()
+                    .with_bind_default()
+                    .with_server_certificate_hashes([wtransport::tls::Sha256Digest::new(hash)])
+                    .build();
+                let endpoint = wtransport::Endpoint::client(config).unwrap();
+                let connection = endpoint.connect(&url).await.unwrap();
+                connection.receive_datagram().await.unwrap();
+                // Datagrams are unreliable, so the quiet client repeats its packet slowly.
+                let interval = Duration::from_millis(if client_id == 0 { 1 } else { 20 });
+                loop {
+                    for _ in 0..if client_id == 0 { 16 } else { 1 } {
+                        let _ = connection.send_datagram(b"packet");
+                    }
+                    tokio::time::sleep(interval).await;
+                }
+            });
+
+            let address = loop {
+                server.preupdate();
+                if let Ok((len, address)) = server.try_recv(&mut buffer)
+                    && &buffer[..len] == b"request"
+                {
+                    break address;
+                }
+                assert!(Instant::now() < deadline, "connection request timed out");
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            server.send(address, b"accepted").unwrap();
+            server.connection_accepted(client_id, address);
+            addresses.push(address);
+        }
+
+        // Wait for enough queued packets from the first client to use the whole budget.
+        let queued = |server: &WebTransportServer, address| {
+            let client = server.clients.get(&client_idx_from_addr(address));
+            client.map_or(0, |client| client.reader_receiver.len())
+        };
+        while queued(&server, addresses[0]) < BUDGET || queued(&server, addresses[1]) == 0 {
+            assert!(Instant::now() < deadline, "client packets timed out");
+            server.preupdate();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        server.preupdate();
+        let sources: Vec<_> = (0..BUDGET).map(|_| server.try_recv(&mut buffer).unwrap().1).collect();
+        assert!(sources.contains(&addresses[0]));
+        assert!(sources.contains(&addresses[1]), "second client was starved");
     }
 }
