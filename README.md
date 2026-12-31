@@ -40,9 +40,10 @@ lockfile entries are retained, and registries without publish timestamps cannot
 enforce the delay. Dependabot also waits three days for Cargo version updates;
 its security updates are exempt. Older Cargo versions ignore this setting.
 
-The root workspace commits `Cargo.lock` so CI and contributors use the same
-dependency versions. Review lockfile changes and run the security and CI checks
-when updating dependencies. If an urgent security fix is younger than three
+Each workspace commits its `Cargo.lock` so contributors can use the same
+dependency versions; CI uses the root workspace's lockfile. Review lockfile
+changes and run the security and relevant checks when updating dependencies.
+If an urgent security fix is younger than three
 days, review its advisory and release, then select its version explicitly:
 
 ```sh
