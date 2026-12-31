@@ -26,7 +26,6 @@ ignore = [
 ]
 
 [bans]
-skip-tree = ["bevy"]
 # TODO: Update dependencies to avoid duplicates.
 skip = [
   "socket2",

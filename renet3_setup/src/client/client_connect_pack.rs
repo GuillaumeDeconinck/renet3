@@ -11,9 +11,7 @@ use std::net::SocketAddr;
 /// Connect packs should be considered single-use. If you need to reconnect, make a new connect pack with fresh
 /// client authentication.
 ///
-/// Implements `Resource` when the `bevy` feature is enabled.
 #[derive(Debug)]
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub enum ClientConnectPack {
     /// Connection information for native transports.
     ///

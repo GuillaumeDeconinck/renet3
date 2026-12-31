@@ -9,9 +9,17 @@ maintained for the needs of its maintainer's games, with the aim of fixing
 issues encountered in those games. Its crates and Rust imports use the
 `renet3` name.
 
+The Bevy integrations and demo were removed because this fork currently targets
+a Unity project using a native Rust plugin. If the repository gains traction,
+Bevy support could be added back based on community interest.
+
 This fork has not yet incorporated the fixes identified during its initial
 review. In particular, review the networking code before exposing a server to
 untrusted clients.
+
+The repository pins Rust 1.101.0, and its packages require Rust 1.101 or newer.
+The pin applies when working in this checkout; downstream projects choose their
+own toolchain and must meet the packages' minimum Rust version.
 
 ## Using the fork
 
@@ -22,6 +30,39 @@ the same reviewed commit:
 ```toml
 renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
 renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+```
+
+### Dependency updates
+
+When working in this repository, Cargo 1.100 or newer waits three days after a
+registry release before selecting it during dependency resolution. Existing
+lockfile entries are retained, and registries without publish timestamps cannot
+enforce the delay. Dependabot also waits three days for Cargo version updates;
+its security updates are exempt. Older Cargo versions ignore this setting.
+
+Each workspace commits its `Cargo.lock` so contributors can use the same
+dependency versions; CI uses the root workspace's lockfile. Review lockfile
+changes and run the security and relevant checks when updating dependencies.
+If an urgent security fix is younger than three
+days, review its advisory and release, then select its version explicitly:
+
+```sh
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>
+```
+
+This override applies to the entire resolution, including transitive
+dependencies. Review every lockfile change and run the checks before merging.
+The committed lockfile preserves the reviewed versions through the cooldown.
+It does not control dependency versions in downstream games, which should
+maintain their own lockfiles and security-update process.
+
+Cargo does not apply this repository's configuration when a game uses Renet3
+as a dependency. To use the same policy in a game, add the following to the
+game's `.cargo/config.toml`:
+
+```toml
+[registry]
+global-min-publish-age = "3 days"
 ```
 
 ## License
@@ -239,18 +280,7 @@ You can check out the minimal [echo example](https://github.com/GuillaumeDeconin
 
 Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/examples/) that demonstrates a multi-platform setup.
 
-Or you can look into the two demos that have more complex uses of renet3:
-
-<details><summary>Bevy Demo</summary>
-<br/>
-Simple bevy application to demonstrate how you could replicate entities and send reliable messages as commands from the server/client using renet:
-<br/>
-<br/>
-
-[Bevy Demo.webm](https://user-images.githubusercontent.com/35241085/180664609-f8c969e0-d313-45c0-9c04-8a116896d0bd.webm)
-
-[Repository](https://github.com/GuillaumeDeconinck/renet3/tree/main/demo_bevy)
-</details>
+Or look at the chat demo for a more complex use of renet3:
 
 <details><summary>Chat Demo</summary>
 <br/>
@@ -264,10 +294,6 @@ Simple chat application made with egui to demonstrate how you could handle error
 </details>
 
 ## Plugins
-
-Check out [bevy_renet3](https://github.com/GuillaumeDeconinck/renet3/tree/main/bevy_renet3) if you want to use renet3 as a plugin with the [Bevy engine](https://bevyengine.org/).
-
-Check out [bevy_replicon_renet3](https://github.com/GuillaumeDeconinck/renet3/tree/main/bevy_replicon_renet3) if you want to use renet3 as a backend for [bevy_replicon](https://github.com/projectharmonia/bevy_replicon).
 
 Check out [renet3_steam](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_steam) if you want to use the steam transport layer instead of the default one.
 

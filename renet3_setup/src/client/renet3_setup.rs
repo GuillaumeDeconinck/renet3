@@ -141,26 +141,3 @@ pub fn setup_renet3_client(
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-
-/// Sets up a renet3 client and inserts the [`RenetClient`] and [`NetcodeClientTransport`] into `world` as
-/// resources.
-#[cfg(feature = "bevy")]
-pub fn setup_renet3_client_in_bevy(
-    world: &mut bevy_ecs::prelude::World,
-    connection_config: ConnectionConfig,
-    connect_pack: ClientConnectPack,
-) -> Result<(), String> {
-    // Drop the existing transport to free its address(es) in case we are re-using a client address.
-    // - Note that this doesn't guarantee all addresses are freed, as some may not be freed until an async shutdown
-    //   procedure is completed.
-    world.remove_resource::<NetcodeClientTransport>();
-
-    let (client, transport) = setup_renet3_client(connection_config, connect_pack)?;
-
-    world.insert_resource(client);
-    world.insert_resource(transport);
-
-    Ok(())
-}
-
-//-------------------------------------------------------------------------------------------------------------------

@@ -283,28 +283,6 @@ fn _create_native_server(
 
 //-------------------------------------------------------------------------------------------------------------------
 
-/// Set up a renet3 server with default transport using the provided [`ServerSetupConfig`].
-#[cfg(all(feature = "bevy", feature = "native_transport"))]
-pub fn setup_native_renet_server_in_bevy(
-    server_world: &mut bevy_ecs::prelude::World,
-    server_config: ServerSetupConfig,
-    connection_config: ConnectionConfig,
-) -> Result<SocketAddr, String> {
-    log::info!("setting up renet3 server");
-
-    // make server
-    let (server, server_transport) = _create_native_server(connection_config, server_config)?;
-
-    // add server to app
-    let server_addr = server_transport.addresses()[0];
-    server_world.insert_resource(server);
-    server_world.insert_resource(server_transport);
-
-    Ok(server_addr)
-}
-
-//-------------------------------------------------------------------------------------------------------------------
-
 /// Sets up a renet3 server with arbitrary combinations of memory/native/wasm transports.
 pub fn setup_combo_renet3_server_with_key(
     config: GameServerSetupConfig,
@@ -389,50 +367,6 @@ pub fn setup_combo_renet3_server(
     };
 
     setup_combo_renet3_server_with_key(config, client_counts, connection_config, &auth_key)
-}
-
-//-------------------------------------------------------------------------------------------------------------------
-
-/// Sets up a renet3 server with arbitrary combinations of memory/native/wasm transports.
-///
-/// Inserts [`RenetServer`] and [`NetcodeServerTransport`] to `world` as resources.
-#[cfg(feature = "bevy")]
-pub fn setup_combo_renet3_server_in_bevy_with_key(
-    server_world: &mut bevy_ecs::prelude::World,
-    config: GameServerSetupConfig,
-    counts: ClientCounts,
-    auth_key: &[u8; 32],
-    connection_config: ConnectionConfig,
-) -> Result<ConnectMetas, String> {
-    let (server, server_transport, connect_metas) = setup_combo_renet3_server_with_key(config, counts, connection_config, auth_key)?;
-
-    server_world.insert_resource(server);
-    server_world.insert_resource(server_transport);
-
-    Ok(connect_metas)
-}
-
-//-------------------------------------------------------------------------------------------------------------------
-
-/// Sets up a renet3 server with arbitrary combinations of memory/native/wasm transports.
-///
-/// The server's auth key will be randomly generated. On WASM targets (e.g. for local-player games in browser) the
-/// auth key will be set to the current time as nanoseconds.
-///
-/// Inserts [`RenetServer`] and [`NetcodeServerTransport`] to `world` as resources.
-#[cfg(feature = "bevy")]
-pub fn setup_combo_renet3_server_in_bevy(
-    server_world: &mut bevy_ecs::prelude::World,
-    config: GameServerSetupConfig,
-    counts: ClientCounts,
-    connection_config: ConnectionConfig,
-) -> Result<ConnectMetas, String> {
-    let (server, server_transport, connect_metas) = setup_combo_renet3_server(config, counts, connection_config)?;
-
-    server_world.insert_resource(server);
-    server_world.insert_resource(server_transport);
-
-    Ok(connect_metas)
 }
 
 //-------------------------------------------------------------------------------------------------------------------

@@ -7,15 +7,12 @@ repository = "https://github.com/GuillaumeDeconinck/renet3"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 edition = "2024"
+rust-version = "1.101"
 
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
-[features]
-bevy = ["dep:bevy_ecs"]
-
 [dependencies]
 renet3 = { path = "../renet3", version = "1.0.2" }
 egui = "0.36"
-bevy_ecs = { version = "0.20", optional = true }

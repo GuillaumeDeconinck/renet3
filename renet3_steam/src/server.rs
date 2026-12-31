@@ -28,7 +28,6 @@ pub struct SteamServerConfig {
     pub access_permission: AccessPermission,
 }
 
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct SteamServerTransport {
     listen_socket: Mutex<ListenSocket>,
     client: Client,

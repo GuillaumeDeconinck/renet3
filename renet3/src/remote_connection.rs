@@ -199,7 +199,6 @@ pub enum RenetConnectionStatus {
 }
 
 #[derive(Debug)]
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct RenetClient {
     // ------ Configs -------
     has_reliable_socket: bool,

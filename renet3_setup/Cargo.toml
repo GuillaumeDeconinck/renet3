@@ -3,6 +3,7 @@ name = "renet3_setup"
 version = "1.0.2"
 authors = ["koe <ukoe@protonmail.com>"]
 edition = "2024"
+rust-version = "1.101"
 description = "Setup utilities for renet3"
 keywords = ["multiplayer", "netcode", "replication", "server-authoritative"]
 license = "MIT OR Apache-2.0"
@@ -15,7 +16,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 [dependencies]
 log = { version = "0.4" }
 serde = { version = "1.0" }
-serde_with = { version = "1.0" }
+serde_with = { version = "3.25" }
 url = { version = "2.4" }
 
 renet3 = { path = "../renet3", version = "1.0.2", default-features = false }
@@ -23,16 +24,18 @@ renet3_netcode = { path = "../renet3_netcode", version = "1.0.2", optional = tru
   "serde",
 ] }
 
-bevy_ecs = { version = "0.20", optional = true }
 enfync = { version = "0.1", default-features = false, optional = true }
 rustls = { version = "0.23", optional = true }
 rustls-pki-types = { version = "1.7", optional = true }
 tokio-native-tls = { version = "0.3.1", optional = true }
 wasm-timer = { version = "0.2", optional = true }
 
-# Infects getrandom with the 'js' feature to avoid compile errors in wasm.
+[dev-dependencies]
+serde_json = "1"
+
+# Enable browser randomness on WASM.
 [target.'cfg(target_family = "wasm")'.dependencies]
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
 default = ["client", "server"]
@@ -56,8 +59,6 @@ server_full = [
   "ws_server_transport",
 ]
 
-# Enables bevy integration
-bevy = ["dep:bevy_ecs", "renet3/bevy", "renet3_netcode/bevy"]
 
 # Re-exports of renet3_netcode features
 netcode = ["dep:renet3_netcode"]

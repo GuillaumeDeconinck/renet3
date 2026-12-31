@@ -4,24 +4,21 @@ version = "1.0.2"
 authors = ["koe <ukoe@protonmail.com>"]
 description = "Server/Client network protocol library for multiplayer games, forked from renet"
 edition = "2024"
+rust-version = "1.101"
 keywords = ["gamedev", "networking"]
 license = "MIT OR Apache-2.0"
 readme = "../README.md"
 repository = "https://github.com/GuillaumeDeconinck/renet3"
 
 [package.metadata.docs.rs]
-features = ["default", "bevy"]
+features = ["default"]
 rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
 [features]
 # Default features
 default = []
 
-# Enable bevy integration
-bevy = ["dep:bevy_ecs"]
-
 [dependencies]
-bevy_ecs = { version = "0.20", optional = true }
 bytes = "1.1"
 log = "0.4"
 octets = "0.3"
