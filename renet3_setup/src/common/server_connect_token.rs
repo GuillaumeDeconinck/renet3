@@ -63,4 +63,20 @@ impl Default for ServerConnectToken {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::ServerConnectToken;
+
+    #[test]
+    fn native_token_json_representation() {
+        let token = ServerConnectToken::Native { token: vec![0, 1, 255] };
+        let json = serde_json::to_string(&token).unwrap();
+        assert_eq!(json, r#"{"Native":{"token":[0,1,255]}}"#);
+        let ServerConnectToken::Native { token } = serde_json::from_str(&json).unwrap() else {
+            panic!("unexpected token type");
+        };
+        assert_eq!(token, [0, 1, 255]);
+    }
+}
+
 //-------------------------------------------------------------------------------------------------------------------
