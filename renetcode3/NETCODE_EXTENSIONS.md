@@ -1,6 +1,8 @@
 # Netcode Extensions (version 'a')
 
-`renet3` extends the original [netcode](https://github.com/networkprotocol/netcode) protocol.
+`renet3` extends the original [netcode](https://github.com/mas-bandwidth/netcode) protocol, version 1.03. The version info in tokens and packets is `NETCODE 1.a3`.
+
+As in the original protocol, the keys in a connect token never encrypt packets directly. Each connection attempt derives its own keys from the token's keys, a random client salt, and a random server nonce. See _Connection Key Derivation_ in the [standard](https://github.com/mas-bandwidth/netcode/blob/v1.5.0/STANDARD.md).
 
 
 ## Optional Encryption
@@ -15,13 +17,13 @@ The same as `netcode`.
 
 **Packet sender**:
 
-- Concatenate each packet's raw data with the protocol id in little-endian bytes. The resulting packet will be `prefix_byte | sequence | data | 8 bytes of garbage | protocol_id`. The garbage bytes is filler so encoded packets will have the same length as encrypted packets.
+- Concatenate each packet's raw data with the protocol id in little-endian bytes. The resulting packet will be `prefix_byte | sequence | server_nonce | data | 8 bytes of garbage | protocol_id`, where only challenge and denied packets have a server nonce. The garbage bytes is filler so encoded packets will have the same length as encrypted packets.
 - Send the packet.
 
 **Packet receiver**:
 
 - Parse the protocol id from the end of each packet as little-endian bytes and discard the garbage bytes. Error if it does not match the expected id.
-- Read the remainder of the packet as raw bytes. The remaining bytes will be `prefix_byte | sequence | data`.
+- Read the remainder of the packet as raw bytes. The remaining bytes will be `prefix_byte | sequence | server_nonce | data`.
 
 
 ## Multiple Server Sockets

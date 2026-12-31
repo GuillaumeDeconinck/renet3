@@ -1,7 +1,8 @@
+use chacha20::{R20, hchacha};
 use chacha20poly1305::aead::AeadInOut;
 use chacha20poly1305::{ChaCha20Poly1305, Error as CryptoError, Key, KeyInit, Nonce, Tag, XChaCha20Poly1305, XNonce};
 
-use crate::{ENCODED_PACKET_TAG_BYTES, NETCODE_MAC_BYTES};
+use crate::{ENCODED_PACKET_TAG_BYTES, NETCODE_CLIENT_SALT_BYTES, NETCODE_KEY_BYTES, NETCODE_MAC_BYTES, NETCODE_SERVER_NONCE_BYTES};
 
 pub fn decode_and_check_buffer(buffer: &[u8], protocol_id: u64) -> Result<(), ()> {
     if buffer.len() < ENCODED_PACKET_TAG_BYTES {
@@ -88,6 +89,22 @@ pub fn encrypt_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], key: &[u8; 
     Ok(())
 }
 
+/// Derives the key that encrypts packets in one direction of a single connection attempt.
+///
+/// Packet sequences are used as encryption nonces and restart in each connection, so the keys in connect tokens must
+/// never encrypt packets directly.
+pub fn derive_packet_key(
+    token_key: &[u8; NETCODE_KEY_BYTES],
+    client_salt: &[u8; NETCODE_CLIENT_SALT_BYTES],
+    server_nonce: &[u8; NETCODE_SERVER_NONCE_BYTES],
+) -> [u8; NETCODE_KEY_BYTES] {
+    let mut input = [0; NETCODE_CLIENT_SALT_BYTES + NETCODE_SERVER_NONCE_BYTES];
+    input[..NETCODE_CLIENT_SALT_BYTES].copy_from_slice(client_salt);
+    input[NETCODE_CLIENT_SALT_BYTES..].copy_from_slice(server_nonce);
+
+    hchacha::<R20>(token_key.into(), (&input).into()).into()
+}
+
 /// Generate a buffer with random bytes using randomness from the operating system.
 ///
 /// The implementation is provided by the `getrandom` crate. Refer to
@@ -101,6 +118,30 @@ pub fn generate_random_bytes<const N: usize>() -> [u8; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Expected keys are from the test suites of the reference netcode 1.03 implementations.
+    #[test]
+    fn derived_packet_keys_match_reference() {
+        let client_to_server_key = std::array::from_fn(|i| i as u8 * 3 + 1);
+        let server_to_client_key = std::array::from_fn(|i| i as u8 * 5 + 2);
+        let client_salt = std::array::from_fn(|i| i as u8 * 19 + 21);
+        let server_nonce = std::array::from_fn(|i| i as u8 * 23 + 29);
+
+        assert_eq!(
+            derive_packet_key(&client_to_server_key, &client_salt, &server_nonce),
+            [
+                0xa5, 0x22, 0x50, 0x53, 0xdd, 0xed, 0xab, 0xd2, 0xfd, 0xf7, 0x37, 0x92, 0x4c, 0x4e, 0x7c, 0xda, 0x5c, 0x2f, 0x33, 0x4f,
+                0xe7, 0x89, 0x57, 0xb4, 0x99, 0xad, 0xf7, 0xe0, 0xad, 0x14, 0x71, 0xdf,
+            ]
+        );
+        assert_eq!(
+            derive_packet_key(&server_to_client_key, &client_salt, &server_nonce),
+            [
+                0x8b, 0xe2, 0xca, 0xf2, 0x6f, 0x26, 0xa9, 0xbc, 0x17, 0x10, 0x17, 0x2d, 0xef, 0x25, 0x0a, 0xd1, 0xb5, 0xbc, 0xf5, 0x43,
+                0x13, 0x8d, 0x75, 0x34, 0x99, 0x4a, 0xe6, 0x5d, 0xdc, 0x25, 0xa6, 0xfb,
+            ]
+        );
+    }
 
     #[test]
     fn test_encode_decode_in_place() {

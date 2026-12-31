@@ -4,8 +4,8 @@ use crate::crypto::{decode_and_check_buffer, dencrypted_in_place, encode_in_plac
 use crate::replay_protection::ReplayProtection;
 use crate::token::ConnectToken;
 use crate::{
-    NETCODE_CHALLENGE_TOKEN_BYTES, NETCODE_CONNECT_TOKEN_PRIVATE_BYTES, NETCODE_CONNECT_TOKEN_XNONCE_BYTES, NETCODE_KEY_BYTES,
-    NETCODE_MAC_BYTES, NetcodeError, serialize::*,
+    NETCODE_CHALLENGE_TOKEN_BYTES, NETCODE_CLIENT_SALT_BYTES, NETCODE_CONNECT_TOKEN_PRIVATE_BYTES, NETCODE_CONNECT_TOKEN_XNONCE_BYTES,
+    NETCODE_CONNECTION_REQUEST_BYTES, NETCODE_KEY_BYTES, NETCODE_MAC_BYTES, NETCODE_SERVER_NONCE_BYTES, NetcodeError, serialize::*,
 };
 use crate::{NETCODE_USER_DATA_BYTES, NETCODE_VERSION_INFO};
 
@@ -25,14 +25,18 @@ pub enum PacketType {
 #[allow(clippy::large_enum_variant)] // TODO: Consider boxing types
 pub enum Packet<'a> {
     ConnectionRequest {
-        version_info: [u8; 13], // "NETCODE 1.a2" ASCII with null terminator.
+        version_info: [u8; 13], // "NETCODE 1.a3" ASCII with null terminator.
         protocol_id: u64,
         expire_timestamp: u64,
         xnonce: [u8; NETCODE_CONNECT_TOKEN_XNONCE_BYTES],
         data: [u8; NETCODE_CONNECT_TOKEN_PRIVATE_BYTES],
+        client_salt: [u8; NETCODE_CLIENT_SALT_BYTES],
     },
-    ConnectionDenied,
+    ConnectionDenied {
+        server_nonce: [u8; NETCODE_SERVER_NONCE_BYTES], // sent unencrypted
+    },
     Challenge {
+        server_nonce: [u8; NETCODE_SERVER_NONCE_BYTES], // sent unencrypted
         token_sequence: u64,
         token_data: [u8; NETCODE_CHALLENGE_TOKEN_BYTES], // encrypted ChallengeToken
     },
@@ -76,13 +80,19 @@ impl PacketType {
 
         matches!(self, KeepAlive | Payload | Disconnect)
     }
+
+    /// These packets are encrypted with a key that the client can only derive after reading the server nonce, so it is
+    /// sent between the sequence and the encrypted data.
+    fn has_server_nonce(&self) -> bool {
+        matches!(self, PacketType::ConnectionDenied | PacketType::Challenge)
+    }
 }
 
 impl<'a> Packet<'a> {
     pub fn packet_type(&self) -> PacketType {
         match self {
             Packet::ConnectionRequest { .. } => PacketType::ConnectionRequest,
-            Packet::ConnectionDenied => PacketType::ConnectionDenied,
+            Packet::ConnectionDenied { .. } => PacketType::ConnectionDenied,
             Packet::Challenge { .. } => PacketType::Challenge,
             Packet::Response { .. } => PacketType::Response,
             Packet::KeepAlive { .. } => PacketType::KeepAlive,
@@ -95,13 +105,14 @@ impl<'a> Packet<'a> {
         self.packet_type() as u8
     }
 
-    pub fn connection_request_from_token(connect_token: &ConnectToken) -> Self {
+    pub fn connection_request_from_token(connect_token: &ConnectToken, client_salt: [u8; NETCODE_CLIENT_SALT_BYTES]) -> Self {
         Packet::ConnectionRequest {
             xnonce: connect_token.xnonce,
             version_info: *NETCODE_VERSION_INFO,
             protocol_id: connect_token.protocol_id,
             expire_timestamp: connect_token.expire_timestamp,
             data: connect_token.private_data,
+            client_salt,
         }
     }
 
@@ -110,6 +121,7 @@ impl<'a> Packet<'a> {
         user_data: &[u8; NETCODE_USER_DATA_BYTES],
         challenge_sequence: u64,
         challenge_key: &[u8; NETCODE_KEY_BYTES],
+        server_nonce: [u8; NETCODE_SERVER_NONCE_BYTES],
     ) -> Result<Self, NetcodeError> {
         let token = ChallengeToken::new(client_id, user_data);
         let mut buffer = [0u8; NETCODE_CHALLENGE_TOKEN_BYTES];
@@ -117,6 +129,7 @@ impl<'a> Packet<'a> {
         encrypt_in_place(&mut buffer, challenge_sequence, challenge_key, b"")?;
 
         Ok(Packet::Challenge {
+            server_nonce,
             token_sequence: challenge_sequence,
             token_data: buffer,
         })
@@ -130,16 +143,19 @@ impl<'a> Packet<'a> {
                 expire_timestamp,
                 xnonce,
                 data,
+                client_salt,
             } => {
                 writer.write_all(version_info)?;
                 writer.write_all(&protocol_id.to_le_bytes())?;
                 writer.write_all(&expire_timestamp.to_le_bytes())?;
                 writer.write_all(xnonce)?;
                 writer.write_all(data)?;
+                writer.write_all(client_salt)?;
             }
             Packet::Challenge {
                 token_data,
                 token_sequence,
+                server_nonce: _,
             }
             | Packet::Response {
                 token_data,
@@ -155,13 +171,14 @@ impl<'a> Packet<'a> {
             Packet::Payload(p) => {
                 writer.write_all(p)?;
             }
-            Packet::ConnectionDenied | Packet::Disconnect => {}
+            Packet::ConnectionDenied { .. } | Packet::Disconnect => {}
         }
 
         Ok(())
     }
 
-    fn read(packet_type: PacketType, src: &'a [u8]) -> Result<Self, io::Error> {
+    /// The server nonce is only used by packets that have one.
+    fn read(packet_type: PacketType, src: &'a [u8], server_nonce: [u8; NETCODE_SERVER_NONCE_BYTES]) -> Result<Self, io::Error> {
         if matches!(packet_type, PacketType::Payload) {
             return Ok(Packet::Payload(src));
         }
@@ -175,6 +192,7 @@ impl<'a> Packet<'a> {
                 let expire_timestamp = read_u64(src)?;
                 let xnonce = read_bytes(src)?;
                 let token_data = read_bytes(src)?;
+                let client_salt = read_bytes(src)?;
 
                 Ok(Packet::ConnectionRequest {
                     version_info,
@@ -182,6 +200,7 @@ impl<'a> Packet<'a> {
                     expire_timestamp,
                     xnonce,
                     data: token_data,
+                    client_salt,
                 })
             }
             PacketType::Challenge => {
@@ -189,6 +208,7 @@ impl<'a> Packet<'a> {
                 let token_data = read_bytes(src)?;
 
                 Ok(Packet::Challenge {
+                    server_nonce,
                     token_data,
                     token_sequence,
                 })
@@ -208,7 +228,7 @@ impl<'a> Packet<'a> {
 
                 Ok(Packet::KeepAlive { client_index, max_clients })
             }
-            PacketType::ConnectionDenied => Ok(Packet::ConnectionDenied),
+            PacketType::ConnectionDenied => Ok(Packet::ConnectionDenied { server_nonce }),
             PacketType::Disconnect => Ok(Packet::Disconnect),
             PacketType::Payload => unreachable!(),
         }
@@ -238,10 +258,18 @@ impl<'a> Packet<'a> {
                     prefix_byte
                 };
 
+                let server_nonce = match self {
+                    Packet::ConnectionDenied { server_nonce } | Packet::Challenge { server_nonce, .. } => {
+                        writer.write_all(server_nonce)?;
+                        Some(server_nonce)
+                    }
+                    _ => None,
+                };
+
                 let start = writer.position() as usize;
                 self.write(&mut writer)?;
 
-                let additional_data = get_additional_data(prefix_byte, protocol_id);
+                let additional_data = AdditionalData::new(prefix_byte, protocol_id, server_nonce);
                 (start, writer.position() as usize, additional_data)
             };
 
@@ -253,7 +281,7 @@ impl<'a> Packet<'a> {
             }
 
             match encrypted {
-                true => encrypt_in_place(&mut buffer[start..end + NETCODE_MAC_BYTES], sequence, private_key, &aad)?,
+                true => encrypt_in_place(&mut buffer[start..end + NETCODE_MAC_BYTES], sequence, private_key, aad.as_slice())?,
                 false => {
                     encode_in_place(&mut buffer[start..end + NETCODE_MAC_BYTES], protocol_id).map_err(|()| NetcodeError::CryptoError)?
                 }
@@ -281,14 +309,21 @@ impl<'a> Packet<'a> {
         let packet_type = PacketType::from_u8(packet_type)?;
 
         if matches!(packet_type, PacketType::ConnectionRequest) {
-            Ok((0, Packet::read(PacketType::ConnectionRequest, &buffer[1..])?))
+            if buffer.len() != NETCODE_CONNECTION_REQUEST_BYTES {
+                return Err(NetcodeError::InvalidPacketSize);
+            }
+            Ok((0, Packet::read(PacketType::ConnectionRequest, &buffer[1..], Default::default())?))
         } else if let Some(private_key) = private_key {
-            let (sequence, aad, read_pos) = {
+            let (sequence, server_nonce, aad, read_pos) = {
                 let src = &mut io::Cursor::new(&mut buffer);
                 src.set_position(1);
                 let sequence = read_sequence(src, sequence_len)?;
-                let additional_data = get_additional_data(prefix_byte, protocol_id);
-                (sequence, additional_data, src.position() as usize)
+                let server_nonce = match packet_type.has_server_nonce() {
+                    true => Some(read_bytes(src)?),
+                    false => None,
+                };
+                let additional_data = AdditionalData::new(prefix_byte, protocol_id, server_nonce.as_ref());
+                (sequence, server_nonce, additional_data, src.position() as usize)
             };
 
             if let Some(ref replay_protection) = replay_protection
@@ -299,7 +334,7 @@ impl<'a> Packet<'a> {
             }
 
             match encrypted {
-                true => dencrypted_in_place(&mut buffer[read_pos..], sequence, private_key, &aad)?,
+                true => dencrypted_in_place(&mut buffer[read_pos..], sequence, private_key, aad.as_slice())?,
                 false => decode_and_check_buffer(&buffer[read_pos..], protocol_id).map_err(|()| NetcodeError::CryptoError)?,
             }
 
@@ -312,11 +347,28 @@ impl<'a> Packet<'a> {
             if buffer.len() < NETCODE_MAC_BYTES {
                 return Err(NetcodeError::PacketTooSmall);
             }
-            let packet = Packet::read(packet_type, &buffer[read_pos..buffer.len() - NETCODE_MAC_BYTES])?;
+            let packet = Packet::read(
+                packet_type,
+                &buffer[read_pos..buffer.len() - NETCODE_MAC_BYTES],
+                server_nonce.unwrap_or_default(),
+            )?;
             Ok((sequence, packet))
         } else {
             Err(NetcodeError::UnavailablePrivateKey)
         }
+    }
+
+    /// Gets the server nonce of a packet, without authenticating it.
+    ///
+    /// Returns `None` if the packet's type has no server nonce.
+    pub(crate) fn server_nonce_from_buffer(buffer: &[u8]) -> Result<Option<[u8; NETCODE_SERVER_NONCE_BYTES]>, NetcodeError> {
+        if !Self::packet_type_from_buffer(buffer)?.has_server_nonce() {
+            return Ok(None);
+        }
+        let (_, sequence_len) = decode_prefix(buffer[0])?;
+        let src = &mut Cursor::new(buffer);
+        src.set_position(1 + sequence_len as u64);
+        Ok(Some(read_bytes(src)?))
     }
 
     /// Gets the packet type of a packet.
@@ -366,13 +418,33 @@ impl ChallengeToken {
     }
 }
 
-fn get_additional_data(prefix: u8, protocol_id: u64) -> [u8; 13 + 8 + 1] {
-    let mut buffer = [0; 13 + 8 + 1];
-    buffer[..13].copy_from_slice(NETCODE_VERSION_INFO);
-    buffer[13..21].copy_from_slice(&protocol_id.to_le_bytes());
-    buffer[21] = prefix;
+/// Data that is authenticated by a packet's encryption but not part of the encrypted data.
+struct AdditionalData {
+    buffer: [u8; Self::BASE_BYTES + NETCODE_SERVER_NONCE_BYTES],
+    len: usize,
+}
 
-    buffer
+impl AdditionalData {
+    const BASE_BYTES: usize = 13 + 8 + 1;
+
+    fn new(prefix: u8, protocol_id: u64, server_nonce: Option<&[u8; NETCODE_SERVER_NONCE_BYTES]>) -> Self {
+        let mut buffer = [0; Self::BASE_BYTES + NETCODE_SERVER_NONCE_BYTES];
+        buffer[..13].copy_from_slice(NETCODE_VERSION_INFO);
+        buffer[13..21].copy_from_slice(&protocol_id.to_le_bytes());
+        buffer[21] = prefix;
+
+        let mut len = Self::BASE_BYTES;
+        if let Some(server_nonce) = server_nonce {
+            buffer[len..].copy_from_slice(server_nonce);
+            len = buffer.len();
+        }
+
+        Self { buffer, len }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.buffer[..self.len]
+    }
 }
 
 fn decode_prefix(value: u8) -> Result<(u8, usize), NetcodeError> {
@@ -422,28 +494,31 @@ mod tests {
     fn connection_request_serialization() {
         let connection_request = Packet::ConnectionRequest {
             xnonce: generate_random_bytes(),
-            version_info: [0; 13], // "NETCODE 1.a2" ASCII with null terminator.
+            version_info: [0; 13], // "NETCODE 1.a3" ASCII with null terminator.
             protocol_id: 1,
             expire_timestamp: 3,
             data: [5; 1024],
+            client_salt: [6; 8],
         };
         let mut buffer = Vec::new();
         connection_request.write(&mut buffer).unwrap();
-        let deserialized = Packet::read(PacketType::ConnectionRequest, &buffer).unwrap();
+        let deserialized = Packet::read(PacketType::ConnectionRequest, &buffer, [0; 8]).unwrap();
 
+        assert_eq!(buffer.len() + 1, NETCODE_CONNECTION_REQUEST_BYTES);
         assert_eq!(deserialized, connection_request);
     }
 
     #[test]
     fn connection_challenge_serialization() {
         let connection_challenge = Packet::Challenge {
+            server_nonce: [4; 8],
             token_sequence: 0,
             token_data: [1u8; 300],
         };
 
         let mut buffer = Vec::new();
         connection_challenge.write(&mut buffer).unwrap();
-        let deserialized = Packet::read(PacketType::Challenge, buffer.as_slice()).unwrap();
+        let deserialized = Packet::read(PacketType::Challenge, buffer.as_slice(), [4; 8]).unwrap();
 
         assert_eq!(deserialized, connection_challenge);
     }
@@ -457,7 +532,7 @@ mod tests {
 
         let mut buffer = Vec::new();
         connection_keep_alive.write(&mut buffer).unwrap();
-        let deserialized = Packet::read(PacketType::KeepAlive, buffer.as_slice()).unwrap();
+        let deserialized = Packet::read(PacketType::KeepAlive, buffer.as_slice(), [0; 8]).unwrap();
 
         assert_eq!(deserialized, connection_keep_alive);
     }
@@ -510,7 +585,7 @@ mod tests {
     fn encrypt_decrypt_denied_packet() {
         let mut buffer = [0u8; NETCODE_MAX_PACKET_BYTES];
         let key = b"an example very very secret key."; // 32-bytes
-        let packet = Packet::ConnectionDenied;
+        let packet = Packet::ConnectionDenied { server_nonce: [4; 8] };
         let protocol_id = 12;
         let sequence = 2;
         let len = packet.encode(&mut buffer, protocol_id, Some((sequence, key)), true).unwrap();
@@ -544,12 +619,13 @@ mod tests {
         let challenge_key = generate_random_bytes();
         let challenge_sequence = 1;
         let token = ChallengeToken::new(client_id, &user_data);
-        let packet = Packet::generate_challenge(client_id, &user_data, challenge_sequence, &challenge_key).unwrap();
+        let packet = Packet::generate_challenge(client_id, &user_data, challenge_sequence, &challenge_key, [4; 8]).unwrap();
 
         match packet {
             Packet::Challenge {
                 token_data,
                 token_sequence,
+                ..
             } => {
                 let decoded = ChallengeToken::decode(token_data, token_sequence, &challenge_key).unwrap();
                 assert_eq!(decoded, token);

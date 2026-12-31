@@ -80,11 +80,12 @@ impl NetcodeClientTransport {
         }
 
         match self.netcode_client.disconnect() {
-            Ok((addr, packet)) => {
+            Ok(Some((addr, packet))) => {
                 if let Err(e) = self.socket.send(addr, packet) {
                     log::error!("Failed to send disconnect packet: {e}");
                 }
             }
+            Ok(None) => {} // The server has not responded yet.
             Err(e) => log::error!("Failed to generate disconnect packet: {e}"),
         }
     }
@@ -134,9 +135,11 @@ impl NetcodeClientTransport {
         }
 
         if let Some(error) = client.disconnect_reason() {
-            let (addr, disconnect_packet) = self.netcode_client.disconnect()?;
+            let disconnect_packet = self.netcode_client.disconnect()?;
             if !self.socket.is_closed() {
-                self.socket.send(addr, disconnect_packet)?;
+                if let Some((addr, packet)) = disconnect_packet {
+                    self.socket.send(addr, packet)?;
+                }
                 self.socket.close();
             }
             return Err(error.into());
