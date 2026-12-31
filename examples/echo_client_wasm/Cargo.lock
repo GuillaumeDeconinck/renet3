@@ -240,7 +240,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "console_log",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "log",
  "renet3",
  "renet3_netcode",
@@ -450,10 +450,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "wasi",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -463,9 +461,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
  "rand_core",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1055,7 +1055,7 @@ dependencies = [
  "futures",
  "futures-channel",
  "futures-util",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "hmac-sha256",
  "js-sys",
  "log",
@@ -1077,7 +1077,7 @@ name = "renetcode3"
 version = "1.0.2"
 dependencies = [
  "chacha20poly1305",
- "getrandom 0.2.17",
+ "getrandom 0.4.4",
  "log",
 ]
 
