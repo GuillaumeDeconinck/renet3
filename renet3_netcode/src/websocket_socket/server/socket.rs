@@ -713,3 +713,62 @@ fn make_websocket_url(with_tls: bool, address: SocketAddr) -> Result<url::Url, (
     url.set_port(Some(address.port()))?;
     Ok(url)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn websocket_server_exchanges_binary_packets() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let config = WebSocketServerConfig::new("127.0.0.1:0".parse().unwrap(), 4);
+        let mut server = WebSocketServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("{}?creq=hello%00world", server.url());
+
+        let client = runtime.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(10), async move {
+                let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+                assert_eq!(socket.next().await.unwrap().unwrap().into_data(), &b"accepted"[..]);
+                socket
+                    .send(tungstenite::Message::Binary(Bytes::from_static(b"client packet")))
+                    .await
+                    .unwrap();
+                assert_eq!(socket.next().await.unwrap().unwrap().into_data(), &b"server packet"[..]);
+                socket.close(None).await.unwrap();
+            })
+            .await
+            .expect("WebSocket client timed out");
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 128];
+        let address = loop {
+            server.preupdate();
+            if let Ok((len, address)) = server.try_recv(&mut buffer) {
+                assert_eq!(&buffer[..len], b"hello\0world");
+                break address;
+            }
+            assert!(Instant::now() < deadline, "connection request timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        server.send(address, b"accepted").unwrap();
+        server.connection_accepted(42, address);
+
+        loop {
+            server.preupdate();
+            if let Ok((len, source)) = server.try_recv(&mut buffer) {
+                assert_eq!(source, address);
+                assert_eq!(&buffer[..len], b"client packet");
+                break;
+            }
+            assert!(Instant::now() < deadline, "client packet timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        server.send(address, b"server packet").unwrap();
+        runtime.block_on(client).unwrap();
+        server.disconnect(address);
+        server.postupdate();
+        assert!(server.send(address, b"after disconnect").is_err());
+    }
+}
