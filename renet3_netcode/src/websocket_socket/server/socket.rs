@@ -17,7 +17,7 @@ use tungstenite::handshake::server::{Request, Response};
 
 use anyhow::Error;
 use bytes::Bytes;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
 use crate::{HTTP_CONNECT_REQ, NetcodeTransportError, ServerSocket, client_idx_from_addr, client_idx_to_addr};
 
@@ -198,6 +198,7 @@ impl WebSocketServer {
 
         let client_iterator = Arc::new(AtomicU64::new(0));
         let current_clients = Arc::new(AtomicUsize::new(0));
+        let handshake_slots = Arc::new(Semaphore::new(max_clients));
 
         // Accept thread
         let inner_client_iterator = client_iterator.clone();
@@ -210,6 +211,7 @@ impl WebSocketServer {
                 connection_req_sender.clone(),
                 inner_client_iterator,
                 inner_current_clients,
+                handshake_slots,
                 max_clients,
             ))
             .abort_handle();
@@ -256,9 +258,15 @@ impl WebSocketServer {
         connection_req_sender: crossbeam::channel::Sender<ConnectionRequest>,
         client_iterator: Arc<AtomicU64>,
         current_clients: Arc<AtomicUsize>,
+        handshake_slots: Arc<Semaphore>,
         max_clients: usize,
     ) {
         while let Ok((mut stream, _)) = socket.accept().await {
+            let Ok(handshake_permit) = handshake_slots.clone().try_acquire_owned() else {
+                stream.shutdown().await.ok();
+                log::debug!("Too many concurrent WebSocket handshakes, rejecting connection");
+                continue;
+            };
             let acceptor = acceptor.clone();
             let connection_sender = connection_sender.clone();
             let connection_req_sender = connection_req_sender.clone();
@@ -266,6 +274,7 @@ impl WebSocketServer {
             let client_iterator = client_iterator.clone();
 
             tokio::spawn(async move {
+                let _handshake_permit = handshake_permit;
                 let is_full = {
                     let current_clients = current_clients.load(Ordering::Relaxed);
                     // We allow 25% extra clients in case clients want to override their old sessions.
@@ -277,16 +286,24 @@ impl WebSocketServer {
                     return;
                 }
 
-                match Self::handle_connection(acceptor, client_iterator, connection_req_sender, stream).await {
-                    Ok(result) => {
+                match tokio::time::timeout(
+                    Duration::from_secs(5),
+                    Self::handle_connection(acceptor, client_iterator, connection_req_sender, stream),
+                )
+                .await
+                {
+                    Ok(Ok(result)) => {
                         if let Some(result) = result
                             && let Err(err) = connection_sender.try_send(result)
                         {
                             log::debug!("Failed to send connection result: {:?}", err);
                         }
                     }
-                    Err(err) => {
+                    Ok(Err(err)) => {
                         log::debug!("Failed to handle connection: {:?}", err);
+                    }
+                    Err(_) => {
+                        log::debug!("WebSocket connection handshake timed out");
                     }
                 }
             });
