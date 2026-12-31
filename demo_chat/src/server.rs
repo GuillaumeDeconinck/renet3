@@ -10,7 +10,6 @@ use renet3_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication,
 use renet3_visualizer::RenetServerVisualizer;
 
 use crate::{ClientMessages, Message, PROTOCOL_ID, ServerMessages, Username};
-use bincode::Options;
 use log::info;
 
 pub const SYSTEM_MESSAGE_CLIENT_ID: ClientId = 0;
@@ -66,22 +65,18 @@ impl ChatServer {
                     self.visualizer.add_client(client_id);
                     let username = Username::from_user_data(&user_data).0;
                     self.usernames.insert(client_id, username.clone());
-                    let message = bincode::options()
-                        .serialize(&ServerMessages::ClientConnected { client_id, username })
-                        .unwrap();
+                    let message = postcard::to_allocvec(&ServerMessages::ClientConnected { client_id, username }).unwrap();
                     self.server.broadcast_message(DefaultChannel::ReliableOrdered, message);
                     let init_message = ServerMessages::InitClient {
                         usernames: self.usernames.clone(),
                     };
-                    let init_message = bincode::options().serialize(&init_message).unwrap();
+                    let init_message = postcard::to_allocvec(&init_message).unwrap();
                     self.server.send_message(client_id, DefaultChannel::ReliableOrdered, init_message);
                 }
                 ServerEvent::ClientDisconnected { client_id, reason: _ } => {
                     self.visualizer.remove_client(client_id);
                     self.usernames.remove(&client_id);
-                    let message = bincode::options()
-                        .serialize(&ServerMessages::ClientDisconnected { client_id })
-                        .unwrap();
+                    let message = postcard::to_allocvec(&ServerMessages::ClientDisconnected { client_id }).unwrap();
                     self.server.broadcast_message(DefaultChannel::ReliableOrdered, message);
                 }
             }
@@ -89,7 +84,7 @@ impl ChatServer {
 
         for client_id in self.server.clients_id() {
             while let Some(message) = self.server.receive_message(client_id, DefaultChannel::ReliableOrdered) {
-                if let Ok(message) = bincode::options().deserialize::<ClientMessages>(&message) {
+                if let Ok(message) = postcard::from_bytes::<ClientMessages>(&message) {
                     info!("Received message from client {}: {:?}", client_id, message);
                     match message {
                         ClientMessages::Text(text) => self.receive_message(client_id, text),
@@ -106,7 +101,7 @@ impl ChatServer {
     pub fn receive_message(&mut self, client_id: ClientId, text: String) {
         let message = Message::new(client_id, text);
         self.messages.push(message.clone());
-        let message = bincode::options().serialize(&ServerMessages::ClientMessage(message)).unwrap();
+        let message = postcard::to_allocvec(&ServerMessages::ClientMessage(message)).unwrap();
         self.server.broadcast_message(DefaultChannel::ReliableOrdered, message);
     }
 }
