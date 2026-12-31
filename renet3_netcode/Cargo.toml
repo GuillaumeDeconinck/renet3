@@ -145,7 +145,7 @@ time = { version = "0.3", optional = true }
 
 # WebTransport client
 async-channel = { version = "2.2", optional = true }
-fragile = { version = "2.0", optional = true }
+fragile = { version = "3.0", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
