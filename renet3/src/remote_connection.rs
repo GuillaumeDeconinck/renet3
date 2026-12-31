@@ -1168,6 +1168,92 @@ impl RenetClient {
 mod tests {
     use super::*;
 
+    #[derive(Debug, Clone, Copy)]
+    enum AckTrafficScenario {
+        Idle,
+        BalancedReliable,
+        AsymmetricReliable,
+        LossyReliable,
+    }
+
+    #[derive(Default)]
+    struct AckTrafficSample {
+        packets: u64,
+        bytes: u64,
+        ack_only_packets: u64,
+        packets_carrying_acks: u64,
+    }
+
+    impl AckTrafficSample {
+        fn record(&mut self, payload: &[u8]) {
+            self.packets += 1;
+            self.bytes += payload.len() as u64;
+            let (packet, acks) = Packet::from_bytes(payload).expect("generated packet should deserialize");
+            if matches!(packet, Packet::Ack) {
+                self.ack_only_packets += 1;
+            }
+            if acks.is_some() {
+                self.packets_carrying_acks += 1;
+            }
+        }
+    }
+
+    fn run_ack_traffic_scenario(scenario: AckTrafficScenario) -> (AckTrafficSample, AckTrafficSample) {
+        const TICKS: u64 = 600;
+        const TICK: Duration = Duration::from_nanos(16_666_667);
+        let mut config = ConnectionConfig::test();
+        config.ack_config = AckConfig {
+            ack_send_timeout: Duration::from_millis(250),
+            ack_burst: 5,
+        };
+        let mut client = RenetClient::new(config.clone(), false);
+        let mut server = RenetClient::new(config, false);
+        client.set_connected();
+        server.set_connected();
+
+        let mut client_to_server = AckTrafficSample::default();
+        let mut server_to_client = AckTrafficSample::default();
+        let mut packet_index = 0u64;
+
+        for tick in 0..TICKS {
+            client.update(TICK);
+            server.update(TICK);
+
+            if tick % 6 == 0 {
+                match scenario {
+                    AckTrafficScenario::BalancedReliable | AckTrafficScenario::LossyReliable => {
+                        client.send_message(DefaultChannel::ReliableOrdered, Bytes::from(vec![0x11; 32]));
+                        server.send_message(DefaultChannel::ReliableOrdered, Bytes::from(vec![0x22; 32]));
+                    }
+                    AckTrafficScenario::AsymmetricReliable => {
+                        client.send_message(DefaultChannel::ReliableOrdered, Bytes::from(vec![0x11; 32]));
+                    }
+                    AckTrafficScenario::Idle => {}
+                }
+            }
+
+            for payload in client.get_packets_to_send() {
+                client_to_server.record(payload);
+                packet_index += 1;
+                let drop_packet = matches!(scenario, AckTrafficScenario::LossyReliable) && packet_index % 5 == 0;
+                if !drop_packet {
+                    server.process_packet(payload);
+                }
+            }
+
+            for payload in server.get_packets_to_send() {
+                server_to_client.record(payload);
+                packet_index += 1;
+                let drop_packet = matches!(scenario, AckTrafficScenario::LossyReliable) && packet_index % 5 == 0;
+                if !drop_packet {
+                    client.process_packet(payload);
+                }
+            }
+        }
+
+        (client_to_server, server_to_client)
+    }
+
     #[test]
     fn pending_acks() {
         let mut connection = RenetClient::new(ConnectionConfig::test(), false);
@@ -1399,6 +1485,27 @@ mod tests {
                 assert_eq!(c1.sent_packets.len(), 0); // Everything acked
                 assert_eq!(c1.pending_acks.iter().map(|r| r.end - r.start).sum::<u64>(), 1); // Ack w/ sequence 2
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual report-only measurement; run with --ignored --nocapture"]
+    fn report_ack_traffic_for_representative_scenarios() {
+        for scenario in [
+            AckTrafficScenario::Idle,
+            AckTrafficScenario::BalancedReliable,
+            AckTrafficScenario::AsymmetricReliable,
+            AckTrafficScenario::LossyReliable,
+        ] {
+            let (client_to_server, server_to_client) = run_ack_traffic_scenario(scenario);
+            println!(
+                "scenario={scenario:?} direction=client_to_server packets={} bytes={} ack_only={} packets_carrying_acks={}",
+                client_to_server.packets, client_to_server.bytes, client_to_server.ack_only_packets, client_to_server.packets_carrying_acks,
+            );
+            println!(
+                "scenario={scenario:?} direction=server_to_client packets={} bytes={} ack_only={} packets_carrying_acks={}",
+                server_to_client.packets, server_to_client.bytes, server_to_client.ack_only_packets, server_to_client.packets_carrying_acks,
+            );
         }
     }
 }

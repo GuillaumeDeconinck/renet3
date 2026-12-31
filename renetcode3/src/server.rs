@@ -856,6 +856,12 @@ impl NetcodeServer {
         let max_clients = max_clients.min(NETCODE_MAX_CLIENTS);
         log::debug!("Netcode max_clients set to {}", max_clients);
 
+        if max_clients > self.clients.len() {
+            let mut clients = std::mem::take(&mut self.clients).into_vec();
+            clients.resize_with(max_clients, || None);
+            self.clients = clients.into_boxed_slice();
+        }
+
         self.max_clients = max_clients;
     }
 
@@ -1074,6 +1080,90 @@ mod tests {
             authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
         };
         NetcodeServer::new(config)
+    }
+
+    fn connect_test_client(server: &mut NetcodeServer, client_id: u64, client_addr: SocketAddr) -> NetcodeClient {
+        let connect_token = ConnectToken::generate(
+            Duration::ZERO,
+            TEST_PROTOCOL_ID,
+            3,
+            client_id,
+            5,
+            0,
+            server.addresses(0),
+            None,
+            TEST_KEY,
+        )
+        .unwrap();
+        let mut client = NetcodeClient::new(Duration::ZERO, ClientAuthentication::Secure { connect_token }).unwrap();
+
+        client.update(Duration::ZERO);
+        let (request, _) = client.generate_ping().unwrap();
+        match server.process_packet(0, client_addr, request) {
+            ServerResult::ConnectionAccepted { payload, .. } => {
+                client.process_packet(payload);
+            }
+            other => panic!("expected ConnectionAccepted, got {other:?}"),
+        }
+
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        match server.process_packet(0, client_addr, response) {
+            ServerResult::ClientConnected { payload, .. } => {
+                client.process_packet(payload);
+            }
+            other => panic!("expected ClientConnected, got {other:?}"),
+        }
+        client
+    }
+
+    #[test]
+    fn raising_max_clients_grows_client_capacity() {
+        let mut server = NetcodeServer::new(ServerConfig {
+            current_time: Duration::ZERO,
+            max_token_lifetime: 3,
+            max_clients: 1,
+            protocol_id: TEST_PROTOCOL_ID,
+            sockets: vec![ServerSocketConfig::new(vec!["127.0.0.1:5000".parse().unwrap()])],
+            authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+        });
+        server.set_max_clients(2);
+
+        let _client_1 = connect_test_client(&mut server, 101, "127.0.0.1:3001".parse().unwrap());
+        let _client_2 = connect_test_client(&mut server, 102, "127.0.0.1:3002".parse().unwrap());
+
+        assert_eq!(server.connected_clients(), 2);
+    }
+
+    #[test]
+    fn raising_max_clients_preserves_connected_clients() {
+        let mut server = NetcodeServer::new(ServerConfig {
+            current_time: Duration::ZERO,
+            max_token_lifetime: 3,
+            max_clients: 1,
+            protocol_id: TEST_PROTOCOL_ID,
+            sockets: vec![ServerSocketConfig::new(vec!["127.0.0.1:5000".parse().unwrap()])],
+            authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+        });
+        let addr_1 = "127.0.0.1:3001".parse().unwrap();
+        let mut client_1 = connect_test_client(&mut server, 101, addr_1);
+
+        server.set_max_clients(2);
+        let _client_2 = connect_test_client(&mut server, 102, "127.0.0.1:3002".parse().unwrap());
+        assert_eq!(server.clients_id_with_slots(), vec![(0, 101), (1, 102)]);
+
+        // The existing connection still works in both directions.
+        let (_, payload) = client_1.generate_payload_packet(&[1, 2, 3]).unwrap();
+        match server.process_packet(0, addr_1, payload) {
+            ServerResult::Payload { client_id, payload } => {
+                assert_eq!(client_id, 101);
+                assert_eq!(payload, [1, 2, 3]);
+            }
+            other => panic!("expected Payload, got {other:?}"),
+        }
+        let (_, addr, payload) = server.generate_payload_packet(0, 101, &[4, 5, 6]).unwrap();
+        assert_eq!(addr, addr_1);
+        assert_eq!(client_1.process_packet(payload).unwrap(), [4, 5, 6]);
     }
 
     fn pending_test_client(server: &mut NetcodeServer, client_id: u64, client_addr: SocketAddr) -> NetcodeClient {
