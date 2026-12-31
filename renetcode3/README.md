@@ -1,11 +1,9 @@
 # Renetcode
-[![Latest version](https://img.shields.io/crates/v/renetcode3.svg)](https://crates.io/crates/renetcode3)
-[![Documentation](https://docs.rs/renetcode3/badge.svg)](https://docs.rs/renetcode3)
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
 
-Renetcode3 is a simple connection based client/server protocol, was developed be used in games with UDP in mind, but can be used with other transports methods. Implements the Netcode 1.a2 standard with renet3 extensions, available [here][standard] and the original implementation in C is available in the [netcode][netcode] repository. See `NETCODE_EXTENSIONS.md` for the extensions implemented here.
+Renetcode3 is a simple connection based client/server protocol, was developed be used in games with UDP in mind, but can be used with other transports methods. Implements the Netcode 1.a3 standard with renet3 extensions, available [here][standard] and the original implementation in C is available in the [netcode][netcode] repository. See `NETCODE_EXTENSIONS.md` for the extensions implemented here.
 
 Has the following feature:
 - Encrypted and signed packets
@@ -18,8 +16,8 @@ and protects the game server from the following attacks:
 - DDoS amplification
 - Packet replay attacks
 
-[standard]: https://github.com/networkprotocol/netcode/blob/master/STANDARD.md
-[netcode]: https://github.com/networkprotocol/netcode
+[standard]: https://github.com/mas-bandwidth/netcode/blob/v1.5.0/STANDARD.md
+[netcode]: https://github.com/mas-bandwidth/netcode
 
 ## Usage
 Check out the echo example to see an usage with UDP. Run the server with: 

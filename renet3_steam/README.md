@@ -1,6 +1,4 @@
 # Renet Steam
-[![Latest version](https://img.shields.io/crates/v/renet3_steam.svg)](https://crates.io/crates/renet3_steam)
-[![Documentation](https://docs.rs/renet3_steam/badge.svg)](https://docs.rs/renet3_steam)
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
