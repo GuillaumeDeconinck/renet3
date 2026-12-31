@@ -432,5 +432,10 @@ mod expiry_tests {
 
         assert!(!receive.slices.contains_key(&2));
         assert!(!receive.slices_last_received.contains_key(&2));
+
+        // Only the expired message is discarded, and its reserved memory is released.
+        assert!(receive.slices.contains_key(&1));
+        assert!(receive.slices_last_received.contains_key(&1));
+        assert_eq!(receive.memory_usage_bytes, 2 * SLICE_SIZE);
     }
 }
