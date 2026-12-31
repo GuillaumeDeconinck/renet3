@@ -1,17 +1,10 @@
-use std::{
-    collections::{
-        HashMap,
-        hash_map::Entry::{Occupied, Vacant},
-    },
-    net::SocketAddr,
-    time::Duration,
-};
+use std::{collections::HashMap, net::SocketAddr, time::Duration};
 
 use crate::{
-    NETCODE_CONNECT_TOKEN_PRIVATE_BYTES, NETCODE_CONNECT_TOKEN_XNONCE_BYTES, NETCODE_KEY_BYTES, NETCODE_MAC_BYTES, NETCODE_MAX_CLIENTS,
-    NETCODE_MAX_PACKET_BYTES, NETCODE_MAX_PAYLOAD_BYTES, NETCODE_MAX_PENDING_CLIENTS, NETCODE_SEND_RATE, NETCODE_USER_DATA_BYTES,
-    NETCODE_VERSION_INFO, NetcodeError,
-    crypto::generate_random_bytes,
+    NETCODE_CLIENT_SALT_BYTES, NETCODE_CONNECT_TOKEN_PRIVATE_BYTES, NETCODE_CONNECT_TOKEN_XNONCE_BYTES, NETCODE_KEY_BYTES,
+    NETCODE_MAC_BYTES, NETCODE_MAX_CLIENTS, NETCODE_MAX_PACKET_BYTES, NETCODE_MAX_PAYLOAD_BYTES, NETCODE_MAX_PENDING_CLIENTS,
+    NETCODE_SEND_RATE, NETCODE_SERVER_NONCE_BYTES, NETCODE_USER_DATA_BYTES, NETCODE_VERSION_INFO, NetcodeError,
+    crypto::{derive_packet_key, generate_random_bytes},
     packet::{ChallengeToken, Packet},
     replay_protection::ReplayProtection,
     token::PrivateConnectToken,
@@ -29,6 +22,10 @@ struct Connection {
     confirmed: bool,
     client_id: u64,
     state: ConnectionState,
+    /// Identifies the connect token of this connection.
+    token_mac: [u8; NETCODE_MAC_BYTES],
+    client_salt: [u8; NETCODE_CLIENT_SALT_BYTES],
+    server_nonce: [u8; NETCODE_SERVER_NONCE_BYTES],
     send_key: [u8; NETCODE_KEY_BYTES],
     receive_key: [u8; NETCODE_KEY_BYTES],
     user_data: [u8; NETCODE_USER_DATA_BYTES],
@@ -48,6 +45,10 @@ struct ConnectTokenEntry {
     socket_id: usize,
     address: SocketAddr,
     mac: [u8; NETCODE_MAC_BYTES],
+    /// Identifies the only connection attempt that can use the token.
+    client_salt: [u8; NETCODE_CLIENT_SALT_BYTES],
+    /// Time after which repeated connection requests are denied, if the token has a timeout.
+    retry_until: Option<Duration>,
     abandoned: bool,
 }
 
@@ -62,6 +63,10 @@ enum AddTokenResult {
     HasEntryAbandoned,
     /// The token is already registered under a different address
     HasEntryOtherAddr,
+    /// The token is already registered by a different connection attempt from the same address
+    HasEntryOtherAttempt,
+    /// The token is already registered under the same address, but its connection attempt took too long
+    HasEntryTimedOut,
     /// There are no token slots available (all are filled with non-expired tokens)
     NoSlots,
 }
@@ -278,6 +283,12 @@ impl NetcodeServer {
                             if e.abandoned {
                                 return AddTokenResult::HasEntryAbandoned;
                             }
+                            if e.client_salt != new_entry.client_salt {
+                                return AddTokenResult::HasEntryOtherAttempt;
+                            }
+                            if e.retry_until.is_some_and(|time| self.current_time > time) {
+                                return AddTokenResult::HasEntryTimedOut;
+                            }
                             return AddTokenResult::HasEntry;
                         }
                         return AddTokenResult::HasEntryOtherAddr;
@@ -353,6 +364,7 @@ impl NetcodeServer {
         expire_timestamp: u64,
         xnonce: [u8; NETCODE_CONNECT_TOKEN_XNONCE_BYTES],
         data: [u8; NETCODE_CONNECT_TOKEN_PRIVATE_BYTES],
+        client_salt: [u8; NETCODE_CLIENT_SALT_BYTES],
     ) -> Result<ServerResult<'a, '_>, NetcodeError> {
         if version_info != *NETCODE_VERSION_INFO {
             return Err(NetcodeError::InvalidVersion);
@@ -458,6 +470,11 @@ impl NetcodeServer {
             address: addr,
             expires: expire_timestamp,
             mac,
+            client_salt,
+            retry_until: u64::try_from(connect_token.timeout_seconds)
+                .ok()
+                .filter(|&seconds| seconds > 0)
+                .map(|seconds| self.current_time + Duration::from_secs(seconds)),
             abandoned: false,
         };
 
@@ -483,6 +500,22 @@ impl NetcodeServer {
                     payload: None,
                 });
             }
+            AddTokenResult::HasEntryOtherAttempt => {
+                log::warn!("Connection request denied: connect token was already used by another connection attempt");
+                return Ok(ServerResult::ConnectionDenied {
+                    addr,
+                    socket_id,
+                    payload: None,
+                });
+            }
+            AddTokenResult::HasEntryTimedOut => {
+                log::warn!("Connection request denied: connection attempt took too long");
+                return Ok(ServerResult::ConnectionDenied {
+                    addr,
+                    socket_id,
+                    payload: None,
+                });
+            }
             AddTokenResult::NoSlots => {
                 log::warn!("Connection request denied: no available connect token slots - wait for one to expire");
                 return Ok(ServerResult::ConnectionDenied {
@@ -493,13 +526,23 @@ impl NetcodeServer {
             }
         };
 
+        // Repeated requests of the same connection attempt must continue to use the same keys.
+        let pending_key = (socket_id, addr);
+        let same_attempt = self
+            .pending_clients
+            .get(&pending_key)
+            .filter(|pending| pending.token_mac == mac && pending.client_salt == client_salt);
+        let is_same_attempt = same_attempt.is_some();
+        let server_nonce = same_attempt.map_or_else(generate_random_bytes, |pending| pending.server_nonce);
+        let send_key = derive_packet_key(&connect_token.server_to_client_key, &client_salt, &server_nonce);
+
         if self.clients.iter().flatten().count() >= self.max_clients {
-            self.pending_clients.remove(&(socket_id, addr));
-            let packet = Packet::ConnectionDenied;
+            self.pending_clients.remove(&pending_key);
+            let packet = Packet::ConnectionDenied { server_nonce };
             let len = packet.encode(
                 &mut self.out,
                 self.protocol_id,
-                Some((self.global_sequence, &connect_token.server_to_client_key)),
+                Some((self.global_sequence, &send_key)),
                 self.sockets[socket_id].needs_encryption,
             )?;
             self.global_sequence += 1;
@@ -510,84 +553,74 @@ impl NetcodeServer {
             });
         }
 
+        // We only add a pending client if it's associated with a new connect token entry, so a connect token can only be
+        // used by one connection attempt.
+        if !new_token_entry && !is_same_attempt {
+            log::warn!(
+                "Connection request denied: connect token has an entry but its corresponding pending \
+                client entry was already removed - connect tokens cannot be reused"
+            );
+            return Ok(ServerResult::ConnectionDenied {
+                addr,
+                socket_id,
+                payload: None,
+            });
+        }
+
         self.challenge_sequence += 1;
         let packet = Packet::generate_challenge(
             connect_token.client_id,
             &connect_token.user_data,
             self.challenge_sequence,
             &self.challenge_key,
+            server_nonce,
         )?;
 
         let len = packet.encode(
             &mut self.out,
             self.protocol_id,
-            Some((self.global_sequence, &connect_token.server_to_client_key)),
+            Some((self.global_sequence, &send_key)),
             self.sockets[socket_id].needs_encryption,
         )?;
         self.global_sequence += 1;
 
         log::trace!("Connection request from Client {}", connect_token.client_id);
 
-        let new_connection = Connection {
-            confirmed: false,
-            sequence: 0,
-            client_id: connect_token.client_id,
-            last_packet_received_time: self.current_time,
-            last_packet_send_time: self.current_time,
-            socket_id,
-            addr,
-            state: ConnectionState::PendingResponse,
-            send_key: connect_token.server_to_client_key,
-            receive_key: connect_token.client_to_server_key,
-            timeout_seconds: connect_token.timeout_seconds,
-            expire_timestamp,
-            user_data: connect_token.user_data,
-            replay_protection: ReplayProtection::new(),
-        };
+        if let Some(pending) = self.pending_clients.get_mut(&pending_key).filter(|_| is_same_attempt) {
+            pending.last_packet_received_time = self.current_time;
+            pending.last_packet_send_time = self.current_time;
+        } else {
+            let new_connection = Connection {
+                confirmed: false,
+                sequence: 0,
+                client_id: connect_token.client_id,
+                last_packet_received_time: self.current_time,
+                last_packet_send_time: self.current_time,
+                socket_id,
+                addr,
+                state: ConnectionState::PendingResponse,
+                token_mac: mac,
+                client_salt,
+                server_nonce,
+                send_key,
+                receive_key: derive_packet_key(&connect_token.client_to_server_key, &client_salt, &server_nonce),
+                timeout_seconds: connect_token.timeout_seconds,
+                expire_timestamp,
+                user_data: connect_token.user_data,
+                replay_protection: ReplayProtection::new(),
+            };
 
-        // We only add a pending client if it's associated with a new connect token entry. Token
-        // entry lifetimes are scoped to the lifetime of the pending client added at the same time
-        // since sequences reset on adding a new Connection (don't want to replay sequences with the
-        // same token).
-        let mut need_abandon = false;
-        let pending = match self.pending_clients.entry((socket_id, addr)) {
-            Occupied(mut entry) => {
-                // It's possible the connecting client needed to get a new connect token while the previous
-                // pending connection was still hanging. The old token needs to be marked abandoned so
-                // it won't be accepted again (which would reset sequences).
-                if new_token_entry {
-                    need_abandon = true;
-                    *entry.get_mut() = new_connection;
-                }
-
-                entry.into_mut()
-            }
-            Vacant(entry) => {
-                if !new_token_entry {
-                    log::warn!(
-                        "Connection request denied: connect token has an entry but its corresponding pending \
-                        client entry was already removed - connect tokens cannot be reused"
+            // It's possible the connecting client needed to get a new connect token while the previous
+            // pending connection was still hanging. The old token needs to be marked abandoned so
+            // it won't be accepted again.
+            if self.pending_clients.insert(pending_key, new_connection).is_some() {
+                let abandoned = self.abandon_other_connect_token_entries(&connect_token_entry);
+                if abandoned != 1 {
+                    log::error!(
+                        "Unexpected error on connection request: pending client exists and connect token is new \
+                        but there are {abandoned} existing connect token to abandon instead of 1."
                     );
-                    return Ok(ServerResult::ConnectionDenied {
-                        addr,
-                        socket_id,
-                        payload: None,
-                    });
                 }
-
-                entry.insert(new_connection)
-            }
-        };
-        pending.last_packet_received_time = self.current_time;
-        pending.last_packet_send_time = self.current_time;
-
-        if need_abandon {
-            let abandoned = self.abandon_other_connect_token_entries(&connect_token_entry);
-            if abandoned != 1 {
-                log::error!(
-                    "Unexpected error on connection request: pending client exists and connect token is new \
-                    but there are {abandoned} existing connect token to abandon instead of 1."
-                );
             }
         }
 
@@ -748,8 +781,18 @@ impl NetcodeServer {
                     data,
                     xnonce,
                     version_info,
+                    client_salt,
                 } => {
-                    return self.handle_connection_request(socket_id, addr, version_info, protocol_id, expire_timestamp, xnonce, data);
+                    return self.handle_connection_request(
+                        socket_id,
+                        addr,
+                        version_info,
+                        protocol_id,
+                        expire_timestamp,
+                        xnonce,
+                        data,
+                        client_salt,
+                    );
                 }
                 Packet::Response {
                     token_data,
@@ -768,7 +811,9 @@ impl NetcodeServer {
                     let available_slot = self.clients.iter().take(self.max_clients).position(|client| client.is_none());
                     match (connected_clients < self.max_clients).then_some(available_slot).flatten() {
                         None => {
-                            let packet = Packet::ConnectionDenied;
+                            let packet = Packet::ConnectionDenied {
+                                server_nonce: pending.server_nonce,
+                            };
                             let len = packet.encode(
                                 &mut self.out,
                                 self.protocol_id,
@@ -815,6 +860,12 @@ impl NetcodeServer {
                         }
                     }
                 }
+                Packet::Disconnect => {
+                    // The connect token cannot be used again since it has no pending client anymore.
+                    self.pending_clients.remove(&(socket_id, addr));
+                    log::trace!("Pending client ({}) requested to disconnect", addr);
+                    return Ok(ServerResult::None);
+                }
                 _ => return Ok(ServerResult::None),
             }
         }
@@ -828,7 +879,17 @@ impl NetcodeServer {
                 expire_timestamp,
                 xnonce,
                 version_info,
-            } => self.handle_connection_request(socket_id, addr, version_info, protocol_id, expire_timestamp, xnonce, data),
+                client_salt,
+            } => self.handle_connection_request(
+                socket_id,
+                addr,
+                version_info,
+                protocol_id,
+                expire_timestamp,
+                xnonce,
+                data,
+                client_salt,
+            ),
             _ => unreachable!("Decoding packet without key can only return ConnectionRequest packets"),
         }
     }
@@ -1504,12 +1565,22 @@ mod tests {
             socket_id: 0,
             address: client_addr,
             mac: generate_random_bytes(),
+            client_salt: [1; NETCODE_CLIENT_SALT_BYTES],
+            retry_until: Some(Duration::from_secs(5)),
             abandoned: false,
         };
         // Allow first entry
         assert_eq!(server.find_or_add_connect_token_entry(&connect_token), AddTokenResult::Added);
         // Allow same token with the same address
         assert_eq!(server.find_or_add_connect_token_entry(&connect_token), AddTokenResult::HasEntry);
+
+        // Don't allow same token in a different connection attempt
+        connect_token.client_salt[0] = 2;
+        assert_eq!(
+            server.find_or_add_connect_token_entry(&connect_token),
+            AddTokenResult::HasEntryOtherAttempt
+        );
+        connect_token.client_salt[0] = 1;
 
         // Don't allow same token with different socket id
         connect_token.socket_id = 1;

@@ -1,5 +1,5 @@
 //! Renetcode is a simple connection based client/server protocol agnostic to the transport layer,
-//! was developed be used in games with UDP in mind. Implements the Netcode 1.a2 standard with `renet3`
+//! was developed be used in games with UDP in mind. Implements the Netcode 1.a3 standard with `renet3`
 //! extensions. The standard is available [here][standard] and the original implementation in C++ is
 //! available in the [netcode][netcode] repository. The extensions are available in `NETCODE_EXTENSIONS.md`.
 //!
@@ -35,7 +35,7 @@ pub use token::{ConnectToken, TokenGenerationError};
 
 use std::time::Duration;
 
-const NETCODE_VERSION_INFO: &[u8; 13] = b"NETCODE 1.a2\0"; //Netcode v1.02 with renet3 extensions (version 'a')
+const NETCODE_VERSION_INFO: &[u8; 13] = b"NETCODE 1.a3\0"; //Netcode v1.03 with renet3 extensions (version 'a')
 const NETCODE_MAX_CLIENTS: usize = 1024;
 const NETCODE_MAX_PENDING_CLIENTS: usize = NETCODE_MAX_CLIENTS * 4;
 
@@ -56,6 +56,14 @@ const NETCODE_MAC_BYTES: usize = 16;
 pub const NETCODE_USER_DATA_BYTES: usize = 256;
 const NETCODE_CHALLENGE_TOKEN_BYTES: usize = 300;
 const NETCODE_CONNECT_TOKEN_XNONCE_BYTES: usize = 24;
+
+/// Random bytes chosen by the client for each connection attempt.
+const NETCODE_CLIENT_SALT_BYTES: usize = 8;
+/// Random bytes chosen by the server for each connection attempt.
+const NETCODE_SERVER_NONCE_BYTES: usize = 8;
+/// The exact size of a connection request packet.
+const NETCODE_CONNECTION_REQUEST_BYTES: usize =
+    1 + 13 + 8 + 8 + NETCODE_CONNECT_TOKEN_XNONCE_BYTES + NETCODE_CONNECT_TOKEN_PRIVATE_BYTES + NETCODE_CLIENT_SALT_BYTES;
 
 const NETCODE_ADDITIONAL_DATA_SIZE: usize = 13 + 8 + 8;
 const NETCODE_SEND_RATE: Duration = Duration::from_millis(250);

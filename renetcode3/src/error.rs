@@ -20,6 +20,8 @@ pub enum NetcodeError {
     InvalidSocketId,
     /// Packet size is too small to be a netcode packet.
     PacketTooSmall,
+    /// Packet does not have the size required by its type.
+    InvalidPacketSize,
     /// Payload is above the maximum limit
     PayloadAboveLimit,
     /// The processed packet is duplicated
@@ -58,6 +60,7 @@ impl fmt::Display for NetcodeError {
             InvalidSocketId => write!(fmt, "invalid socket id"),
             InvalidVersion => write!(fmt, "invalid version info"),
             PacketTooSmall => write!(fmt, "packet is too small"),
+            InvalidPacketSize => write!(fmt, "invalid packet size"),
             PayloadAboveLimit => write!(fmt, "payload is above the {} bytes limit", NETCODE_MAX_PAYLOAD_BYTES),
             TokenPredatesServer => write!(fmt, "token created before server started"),
             Expired => write!(fmt, "connection expired"),

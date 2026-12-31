@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## Unreleased
+
+- Update `renetcode3` to version 1.03 of the `netcode` protocol. **Breaking change to connect tokens and packets**: clients, servers and services that issue connect tokens must be updated together. Previous versions are refused.
+  - [GHSA-8mrq-q9c6-h23v](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-8mrq-q9c6-h23v): encryption nonce reuse when a connect token is used by several connection attempts or servers. Each connection attempt now has its own packet keys.
+  - A connect token can only be used by one connection attempt on a server, even if that attempt did not finish connecting. Request a new token for each attempt.
+  - Servers forget a pending client when it disconnects during the handshake.
+  - `NetcodeClient::disconnect` returns `None` if the server has not responded yet.
+  - `Packet` has new fields for the client salt and server nonce, and `NetcodeError` has a new `InvalidPacketSize` variant.
+
 ## 1.0.2 - 12/11/26
 
 - Fix potential panics in `renetcode2`: [GHSA-p4vx-8g65-v56q](https://github.com/UkoeHB/renet2/security/advisories/GHSA-p4vx-8g65-v56q).
