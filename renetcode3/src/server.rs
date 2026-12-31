@@ -742,7 +742,9 @@ impl NetcodeServer {
                         );
                         return Ok(ServerResult::None);
                     }
-                    match self.clients.iter().position(|c| c.is_none()) {
+                    let connected_clients = self.clients.iter().filter(|client| client.is_some()).count();
+                    let available_slot = self.clients.iter().take(self.max_clients).position(|client| client.is_none());
+                    match (connected_clients < self.max_clients).then_some(available_slot).flatten() {
                         None => {
                             let packet = Packet::ConnectionDenied;
                             let len = packet.encode(
@@ -1162,6 +1164,56 @@ mod tests {
         let (_, addr, payload) = server.generate_payload_packet(0, 101, &[4, 5, 6]).unwrap();
         assert_eq!(addr, addr_1);
         assert_eq!(client_1.process_packet(payload).unwrap(), [4, 5, 6]);
+    }
+
+    fn pending_test_client(server: &mut NetcodeServer, client_id: u64, client_addr: SocketAddr) -> NetcodeClient {
+        let connect_token = ConnectToken::generate(
+            Duration::ZERO,
+            TEST_PROTOCOL_ID,
+            3,
+            client_id,
+            5,
+            0,
+            server.addresses(0),
+            None,
+            TEST_KEY,
+        )
+        .unwrap();
+        let mut client = NetcodeClient::new(Duration::ZERO, ClientAuthentication::Secure { connect_token }).unwrap();
+        client.update(Duration::ZERO);
+        let (request, _) = client.generate_ping().unwrap();
+        match server.process_packet(0, client_addr, request) {
+            ServerResult::ConnectionAccepted { payload, .. } => {
+                client.process_packet(payload);
+            }
+            other => panic!("expected ConnectionAccepted, got {other:?}"),
+        }
+        client
+    }
+
+    #[test]
+    fn pending_handshakes_do_not_exceed_lowered_client_limit() {
+        let mut server = new_server(3);
+        server.set_max_clients(1);
+        let addrs = ["127.0.0.1:3001".parse().unwrap(), "127.0.0.1:3002".parse().unwrap()];
+        let mut clients = [
+            pending_test_client(&mut server, 201, addrs[0]),
+            pending_test_client(&mut server, 202, addrs[1]),
+        ];
+
+        for (client, addr) in clients.iter_mut().zip(addrs) {
+            client.update(Duration::ZERO);
+            let (response, _) = client.generate_ping().unwrap();
+            match server.process_packet(0, addr, response) {
+                ServerResult::ClientConnected { payload, .. } => {
+                    client.process_packet(payload);
+                }
+                ServerResult::ConnectionDenied { .. } => {}
+                other => panic!("expected connection result, got {other:?}"),
+            }
+        }
+
+        assert_eq!(server.connected_clients(), 1);
     }
 
     #[test]
