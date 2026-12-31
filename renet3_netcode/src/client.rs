@@ -6,6 +6,12 @@ use renet3::{ClientId, RenetClient};
 
 use super::{ClientSocket, NetcodeTransportError};
 
+/// Limits how long [`NetcodeClientTransport::update`] can spend on a socket that keeps returning recoverable errors.
+const MAX_RECOVERABLE_ERRORS_PER_UPDATE: usize = 256;
+
+/// Windows error for received datagrams that are larger than the buffer. The datagram is discarded.
+const WSAEMSGSIZE: i32 = 10040;
+
 #[derive(Debug)]
 pub struct NetcodeClientTransport {
     socket: Box<dyn ClientSocket>,
@@ -111,6 +117,9 @@ impl NetcodeClientTransport {
     }
 
     /// Advances the transport by the duration, and receive packets from the network.
+    ///
+    /// Errors from the socket do not disconnect the client, it only disconnects if it times out. Use
+    /// [`Self::is_disconnected`] to check if the connection was lost.
     pub fn update(&mut self, duration: Duration, client: &mut RenetClient) -> Result<(), NetcodeTransportError> {
         if let Some(reason) = self.netcode_client.disconnect_reason() {
             // Mark the client as disconnected if an error occurred in the transport layer
@@ -141,6 +150,8 @@ impl NetcodeClientTransport {
 
         self.socket.preupdate();
 
+        let mut recoverable_errors = 0;
+        let mut result = Ok(());
         loop {
             let packet = match self.socket.try_recv(&mut self.buffer) {
                 Ok((len, addr)) => {
@@ -153,7 +164,19 @@ impl NetcodeClientTransport {
                 }
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(ref e) if e.kind() == io::ErrorKind::Interrupted => break,
-                Err(e) => return Err(NetcodeTransportError::IO(e)),
+                // Windows returns `ConnectionReset` if an earlier packet reached a closed port.
+                Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(WSAEMSGSIZE) => {
+                    recoverable_errors += 1;
+                    if recoverable_errors >= MAX_RECOVERABLE_ERRORS_PER_UPDATE {
+                        break;
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    // Time must still advance, otherwise the client never times out if the error persists.
+                    result = Err(NetcodeTransportError::IO(e));
+                    break;
+                }
             };
 
             if let Some(payload) = self.netcode_client.process_packet(packet) {
@@ -165,6 +188,227 @@ impl NetcodeClientTransport {
 
         self.socket.postupdate();
 
-        Ok(())
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use renetcode3::{NETCODE_KEY_BYTES, NetcodeServer, ServerAuthentication, ServerConfig, ServerResult, ServerSocketConfig};
+
+    const TICK: Duration = Duration::from_millis(16);
+    const TIMEOUT: Duration = Duration::from_secs(15);
+
+    fn server_addr() -> SocketAddr {
+        "127.0.0.1:5000".parse().unwrap()
+    }
+
+    fn client_addr() -> SocketAddr {
+        "127.0.0.1:3000".parse().unwrap()
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Mode {
+        /// Exchanges packets with the server.
+        Online,
+        /// Returns the error once per sent packet, like Windows after sending to a closed port.
+        ErrorPerSend(fn() -> io::Error),
+        /// Always returns the error.
+        AlwaysError(fn() -> io::Error),
+    }
+
+    /// A socket with a netcode server at the other end.
+    #[derive(Debug)]
+    struct TestSocket {
+        server: NetcodeServer,
+        incoming: Vec<Vec<u8>>,
+        mode: Arc<std::sync::Mutex<Mode>>,
+        pending_errors: usize,
+        receive_calls: Arc<AtomicUsize>,
+    }
+
+    impl ClientSocket for TestSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(client_addr())
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            self.receive_calls.fetch_add(1, Ordering::Relaxed);
+            match *self.mode.lock().unwrap() {
+                Mode::AlwaysError(error) => return Err(error()),
+                Mode::ErrorPerSend(error) if self.pending_errors > 0 => {
+                    self.pending_errors -= 1;
+                    return Err(error());
+                }
+                _ => (),
+            }
+            if self.incoming.is_empty() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let packet = self.incoming.remove(0);
+            buffer[..packet.len()].copy_from_slice(&packet);
+            Ok((packet.len(), server_addr()))
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            if !matches!(*self.mode.lock().unwrap(), Mode::Online) {
+                self.pending_errors += 1;
+                return Ok(());
+            }
+            let mut packet = packet.to_vec();
+            match self.server.process_packet(0, client_addr(), &mut packet) {
+                ServerResult::ConnectionAccepted { payload, .. } | ServerResult::ClientConnected { payload, .. } => {
+                    self.incoming.push(payload.to_vec());
+                }
+                _ => (),
+            }
+            Ok(())
+        }
+    }
+
+    struct TestClient {
+        client: RenetClient,
+        transport: NetcodeClientTransport,
+        mode: Arc<std::sync::Mutex<Mode>>,
+        receive_calls: Arc<AtomicUsize>,
+    }
+
+    impl TestClient {
+        fn new() -> Self {
+            let server = NetcodeServer::new(ServerConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 5,
+                max_clients: 1,
+                protocol_id: 7,
+                sockets: vec![ServerSocketConfig::new(vec![server_addr()])],
+                authentication: ServerAuthentication::Secure {
+                    private_key: [0; NETCODE_KEY_BYTES],
+                },
+            });
+            let mode = Arc::new(std::sync::Mutex::new(Mode::Online));
+            let receive_calls = Arc::new(AtomicUsize::new(0));
+            let socket = TestSocket {
+                server,
+                incoming: Vec::new(),
+                mode: Arc::clone(&mode),
+                pending_errors: 0,
+                receive_calls: Arc::clone(&receive_calls),
+            };
+            // Has a timeout of 15 seconds.
+            let authentication = ClientAuthentication::Unsecure {
+                protocol_id: 7,
+                client_id: 1,
+                socket_id: 0,
+                server_addr: server_addr(),
+                user_data: None,
+            };
+            Self {
+                client: RenetClient::new(renet3::ConnectionConfig::test(), false),
+                transport: NetcodeClientTransport::new(Duration::ZERO, authentication, socket).unwrap(),
+                mode,
+                receive_calls,
+            }
+        }
+
+        fn connected() -> Self {
+            let mut client = Self::new();
+            for _ in 0..5 {
+                client.tick().unwrap();
+            }
+            assert!(client.transport.is_connected());
+            client
+        }
+
+        fn set_mode(&self, mode: Mode) {
+            *self.mode.lock().unwrap() = mode;
+        }
+
+        /// Updates the client, then sends at least one packet if it is connected.
+        fn tick(&mut self) -> Result<(), NetcodeTransportError> {
+            self.client.update(TICK);
+            let result = self.transport.update(TICK, &mut self.client);
+            self.client.send_message(renet3::DefaultChannel::Unreliable, vec![0; 100]);
+            let _ = self.transport.send_packets(&mut self.client);
+            result
+        }
+
+        /// Ticks until the client disconnects. Returns the elapsed time and number of errors before disconnecting.
+        fn tick_until_disconnected(&mut self) -> (Duration, usize) {
+            let mut elapsed = Duration::ZERO;
+            let mut errors = 0;
+            while elapsed < 2 * TIMEOUT {
+                let result = self.tick();
+                elapsed += TICK;
+                if self.transport.is_disconnected() {
+                    return (elapsed, errors);
+                }
+                errors += usize::from(result.is_err());
+            }
+            panic!("client did not time out after {elapsed:?}, with {errors} errors");
+        }
+    }
+
+    fn assert_timed_out(elapsed: Duration) {
+        assert!(elapsed > TIMEOUT - Duration::from_millis(500), "{elapsed:?}");
+        assert!(elapsed < TIMEOUT + Duration::from_millis(500), "{elapsed:?}");
+    }
+
+    /// Windows reports `ConnectionReset` for each packet sent to a closed port, and `WSAEMSGSIZE` for datagrams larger
+    /// than the buffer. Neither means that the socket is broken.
+    #[test]
+    fn recoverable_receive_errors_do_not_fail_update_or_delay_timeout() {
+        for error in [|| io::ErrorKind::ConnectionReset.into(), || io::Error::from_raw_os_error(10040)] {
+            for mut client in [TestClient::new(), TestClient::connected()] {
+                client.set_mode(Mode::ErrorPerSend(error));
+                let (elapsed, errors) = client.tick_until_disconnected();
+                assert_timed_out(elapsed);
+                assert_eq!(errors, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn persistent_socket_error_is_reported_and_client_times_out() {
+        let mut client = TestClient::connected();
+        client.set_mode(Mode::AlwaysError(|| io::ErrorKind::NotConnected.into()));
+        let (elapsed, errors) = client.tick_until_disconnected();
+        assert_timed_out(elapsed);
+        assert!(errors > 0);
+    }
+
+    #[test]
+    fn persistent_recoverable_error_does_not_block_update() {
+        let mut client = TestClient::connected();
+        client.set_mode(Mode::AlwaysError(|| io::ErrorKind::ConnectionReset.into()));
+        let calls = client.receive_calls.load(Ordering::Relaxed);
+        client.tick().unwrap();
+        assert_eq!(
+            client.receive_calls.load(Ordering::Relaxed) - calls,
+            MAX_RECOVERABLE_ERRORS_PER_UPDATE
+        );
     }
 }
