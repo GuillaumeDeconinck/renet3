@@ -1,4 +1,3 @@
-use bincode::Options;
 use eframe::{
     egui::{self, Color32, Layout, OutputCommand, Pos2, Ui, Vec2, lerp},
     epaint::PathShape,
@@ -219,7 +218,7 @@ pub fn draw_chat(ui_state: &mut UiState, state: &mut AppState, usernames: HashMa
                     chat_server.receive_message(HOST_CLIENT_ID, text);
                 }
                 AppState::ClientChat { client, .. } => {
-                    let message = bincode::options().serialize(&ClientMessages::Text(text)).unwrap();
+                    let message = postcard::to_allocvec(&ClientMessages::Text(text)).unwrap();
                     client.send_message(DefaultChannel::ReliableOrdered, message);
                 }
                 _ => unreachable!(),

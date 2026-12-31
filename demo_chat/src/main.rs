@@ -15,18 +15,18 @@ const PROTOCOL_ID: u64 = 27;
 // Helper struct to pass an username in user data inside the ConnectToken
 pub struct Username(pub String);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     client_id: ClientId,
     text: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum ClientMessages {
     Text(String),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum ServerMessages {
     ClientConnected { client_id: ClientId, username: String },
     ClientDisconnected { client_id: ClientId },
@@ -83,4 +83,36 @@ fn main() -> eframe::Result<()> {
             Ok(Box::<ChatApp>::default())
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_messages_round_trip() {
+        let client = ClientMessages::Text("Hello, 世界".into());
+        assert_eq!(
+            postcard::from_bytes::<ClientMessages>(&postcard::to_allocvec(&client).unwrap()).unwrap(),
+            client
+        );
+        let messages = [
+            ServerMessages::ClientConnected {
+                client_id: 7,
+                username: "Alice".into(),
+            },
+            ServerMessages::ClientDisconnected { client_id: 7 },
+            ServerMessages::ClientMessage(Message::new(7, "Hello".into())),
+            ServerMessages::InitClient {
+                usernames: HashMap::from([(7, "Alice".into())]),
+            },
+        ];
+        for message in messages {
+            assert_eq!(
+                postcard::from_bytes::<ServerMessages>(&postcard::to_allocvec(&message).unwrap()).unwrap(),
+                message
+            );
+        }
+        assert!(postcard::from_bytes::<ClientMessages>(&[255]).is_err());
+    }
 }

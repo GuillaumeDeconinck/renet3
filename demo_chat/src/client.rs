@@ -1,4 +1,3 @@
-use bincode::Options;
 use eframe::egui;
 use log::error;
 use renet3::{ClientId, DefaultChannel, RenetClient};
@@ -97,7 +96,7 @@ impl ChatApp {
                     visualizer.add_network_info(client.network_info());
 
                     while let Some(message) = client.receive_message(DefaultChannel::ReliableOrdered) {
-                        let message: ServerMessages = bincode::options().deserialize(&message).unwrap();
+                        let message: ServerMessages = postcard::from_bytes(&message).unwrap();
                         match message {
                             ServerMessages::ClientConnected { client_id, username } => {
                                 usernames.insert(client_id, username);
