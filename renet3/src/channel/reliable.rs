@@ -667,3 +667,28 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod fragment_count_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_fragment_count_mismatch_for_existing_message() {
+        let mut receive = ReceiveChannelReliable::new(10_000, true);
+        let first = Slice {
+            message_id: 7,
+            slice_index: 0,
+            num_slices: 2,
+            payload: vec![0; SLICE_SIZE].into(),
+        };
+        receive.process_slice(first).unwrap();
+
+        let mismatched = Slice {
+            message_id: 7,
+            slice_index: 1,
+            num_slices: 3,
+            payload: vec![1; SLICE_SIZE].into(),
+        };
+        assert_eq!(receive.process_slice(mismatched), Err(ChannelError::InvalidSliceMessage));
+    }
+}
