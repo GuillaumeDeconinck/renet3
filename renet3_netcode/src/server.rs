@@ -172,9 +172,10 @@ impl NetcodeServerTransport {
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(ref e) if e.kind() == io::ErrorKind::Interrupted => break,
-                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => break,
                     Err(e) => {
                         transport_errors.push(e.into());
+                        break;
                     }
                 };
             }
