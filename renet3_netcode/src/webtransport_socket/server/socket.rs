@@ -710,12 +710,74 @@ fn extract_client_connection_req(path: &str) -> Result<Vec<u8>, wtransport::erro
 
 #[cfg(test)]
 mod tests {
-    use super::WebTransportServerConfig;
+    use super::*;
+    use std::time::Instant;
 
     #[test]
     fn self_signed_config_builds_for_quic() {
         let listen = "127.0.0.1:0".parse().unwrap();
         let (config, _) = WebTransportServerConfig::new_selfsigned(listen, 1).unwrap();
         config.create_server_config().unwrap();
+    }
+
+    #[test]
+    fn webtransport_server_exchanges_datagrams_with_pinned_certificate() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let (config, certificate_hash) = WebTransportServerConfig::new_selfsigned("127.0.0.1:0".parse().unwrap(), 4).unwrap();
+        let mut server = WebTransportServer::new(config, runtime.handle().clone()).unwrap();
+        let url = format!("https://{}?creq=hello%00world", server.addr().unwrap());
+
+        let client = runtime.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(10), async move {
+                let bad_config = wtransport::ClientConfig::builder()
+                    .with_bind_default()
+                    .with_server_certificate_hashes([wtransport::tls::Sha256Digest::new([0; 32])])
+                    .build();
+                let bad_endpoint = wtransport::Endpoint::client(bad_config).unwrap();
+                assert!(bad_endpoint.connect(&url).await.is_err(), "wrong certificate hash was accepted");
+
+                let config = wtransport::ClientConfig::builder()
+                    .with_bind_default()
+                    .with_server_certificate_hashes([wtransport::tls::Sha256Digest::new(certificate_hash.hash)])
+                    .build();
+                let endpoint = wtransport::Endpoint::client(config).unwrap();
+                let connection = endpoint.connect(&url).await.unwrap();
+                assert_eq!(&connection.receive_datagram().await.unwrap().payload()[..], b"accepted");
+                connection.send_datagram(b"client packet").unwrap();
+                assert_eq!(&connection.receive_datagram().await.unwrap().payload()[..], b"server packet");
+            })
+            .await
+            .expect("WebTransport client timed out");
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 128];
+        let address = loop {
+            server.preupdate();
+            if let Ok((len, address)) = server.try_recv(&mut buffer) {
+                assert_eq!(&buffer[..len], b"hello\0world");
+                break address;
+            }
+            assert!(Instant::now() < deadline, "connection request timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        server.send(address, b"accepted").unwrap();
+        server.connection_accepted(42, address);
+
+        loop {
+            server.preupdate();
+            if let Ok((len, source)) = server.try_recv(&mut buffer) {
+                assert_eq!(source, address);
+                assert_eq!(&buffer[..len], b"client packet");
+                break;
+            }
+            assert!(Instant::now() < deadline, "client datagram timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        server.send(address, b"server packet").unwrap();
+        runtime.block_on(client).unwrap();
+        server.disconnect(address);
+        server.postupdate();
+        assert!(server.send(address, b"after disconnect").is_err());
     }
 }
