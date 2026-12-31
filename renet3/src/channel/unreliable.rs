@@ -196,6 +196,14 @@ impl ReceiveChannelUnreliable {
     }
 
     pub fn process_slice(&mut self, slice: Slice, current_time: Duration) -> Result<(), ChannelError> {
+        if self
+            .slices
+            .get(&slice.message_id)
+            .is_some_and(|constructor| constructor.num_slices != slice.num_slices)
+        {
+            return Err(ChannelError::InvalidSliceMessage);
+        }
+
         if !self.slices.contains_key(&slice.message_id) {
             let message_len = slice.num_slices * SLICE_SIZE;
             if self.memory_usage_bytes + message_len > self.max_memory_usage_bytes {
@@ -408,5 +416,33 @@ mod tests {
             assert!(len < 1300);
             assert!(!acks_written);
         }
+    }
+}
+
+#[cfg(test)]
+mod fragment_count_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_fragment_count_mismatch_for_existing_message() {
+        let mut receive = ReceiveChannelUnreliable::new(0, 10_000);
+        let first = Slice {
+            message_id: 7,
+            slice_index: 0,
+            num_slices: 2,
+            payload: vec![0; SLICE_SIZE].into(),
+        };
+        receive.process_slice(first, Duration::ZERO).unwrap();
+
+        let mismatched = Slice {
+            message_id: 7,
+            slice_index: 1,
+            num_slices: 3,
+            payload: vec![1; SLICE_SIZE].into(),
+        };
+        assert_eq!(
+            receive.process_slice(mismatched, Duration::from_millis(1)),
+            Err(ChannelError::InvalidSliceMessage)
+        );
     }
 }
