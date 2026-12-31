@@ -32,6 +32,23 @@ renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<com
 renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
 ```
 
+### Dependency updates
+
+When working in this repository, Cargo 1.100 or newer waits three days after a
+registry release before selecting it during dependency resolution. Existing
+lockfile entries are retained, and registries without publish timestamps cannot
+enforce the delay. Dependabot also waits three days for Cargo version updates;
+its security updates are exempt. Older Cargo versions ignore this setting.
+
+Cargo does not apply this repository's configuration when a game uses Renet3
+as a dependency. To use the same policy in a game, add the following to the
+game's `.cargo/config.toml`:
+
+```toml
+[registry]
+global-min-publish-age = "3 days"
+```
+
 ## License
 
 The library crates are available under either the [MIT license](LICENSE-MIT)
