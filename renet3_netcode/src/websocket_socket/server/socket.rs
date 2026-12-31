@@ -771,4 +771,45 @@ mod tests {
         server.postupdate();
         assert!(server.send(address, b"after disconnect").is_err());
     }
+
+    #[test]
+    fn backpressures_instead_of_dropping_when_incoming_queue_fills() {
+        const NUM_PACKETS: u16 = 257;
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let (sender, receiver) = crossbeam::channel::bounded(256);
+        let (abort_sender, abort_receiver) = mpsc::unbounded_channel();
+        let stream =
+            futures::stream::iter((0u16..NUM_PACKETS).map(|sequence| {
+                Ok::<_, tungstenite::Error>(tungstenite::Message::Binary(Bytes::copy_from_slice(&sequence.to_le_bytes())))
+            }));
+        let reader = runtime.spawn(WebSocketServer::reading_thread(stream, sender, abort_receiver));
+
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while receiver.len() < 256 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("reader did not fill the incoming queue");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let mut received = Vec::with_capacity(NUM_PACKETS as usize);
+            let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                while received.len() < NUM_PACKETS as usize {
+                    match receiver.try_recv() {
+                        Ok(packet) => received.push(packet),
+                        Err(crossbeam::channel::TryRecvError::Empty) => tokio::task::yield_now().await,
+                        Err(crossbeam::channel::TryRecvError::Disconnected) => break,
+                    }
+                }
+            })
+            .await;
+            assert_eq!(received.len(), NUM_PACKETS as usize);
+            for (sequence, packet) in received.iter().enumerate() {
+                assert_eq!(packet.as_ref(), &(sequence as u16).to_le_bytes());
+            }
+            let _ = abort_sender.send(());
+            reader.await.unwrap();
+        });
+    }
 }
