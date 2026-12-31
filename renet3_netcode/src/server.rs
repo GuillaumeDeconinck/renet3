@@ -326,3 +326,87 @@ fn handle_server_result(server_result: ServerResult, sockets: &mut [Box<dyn Serv
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct ErrorThenWouldBlockSocket {
+        receive_calls: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for ErrorThenWouldBlockSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(io::Error::other("injected fatal socket error"))
+            } else {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn stops_receiving_from_socket_after_nonrecoverable_error() {
+        const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let receive_calls = Arc::new(AtomicUsize::new(0));
+        let socket = ErrorThenWouldBlockSocket {
+            receive_calls: Arc::clone(&receive_calls),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Secure { private_key: *TEST_KEY },
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        assert!(transport.update(Duration::ZERO, &mut server).is_err());
+        assert_eq!(receive_calls.load(Ordering::Relaxed), 1);
+    }
+}
