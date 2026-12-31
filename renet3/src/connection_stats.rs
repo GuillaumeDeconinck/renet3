@@ -146,6 +146,22 @@ mod tests {
     }
 
     #[test]
+    fn bandwidth_is_zero_when_no_time_has_elapsed() {
+        let stats = ConnectionStats::default();
+        assert_eq!(stats.bytes_sent_per_second(Duration::ZERO), 0.0);
+        assert_eq!(stats.bytes_received_per_second(Duration::ZERO), 0.0);
+    }
+
+    #[test]
+    fn bandwidth_is_zero_with_bytes_at_zero_elapsed_time() {
+        let mut stats = ConnectionStats::default();
+        stats.sent_packets(1, 100);
+        stats.received_packet(100);
+        assert_eq!(stats.bytes_sent_per_second(Duration::ZERO), 0.0);
+        assert_eq!(stats.bytes_received_per_second(Duration::ZERO), 0.0);
+    }
+
+    #[test]
     fn packet_loss() {
         let mut current_time = Duration::ZERO;
         let mut window = ConnectionStats::default();
