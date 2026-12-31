@@ -2,8 +2,8 @@ use crate::channel::reliable::{ReceiveChannelReliable, SendChannelReliable};
 use crate::channel::unreliable::{ReceiveChannelUnreliable, SendChannelUnreliable};
 use crate::channel::{ChannelConfig, DefaultChannel, SendType};
 use crate::connection_stats::ConnectionStats;
-use crate::error::DisconnectReason;
-use crate::packet::{AckRanges, AckRangesIterator, Packet, PacketPartialDeser, Payload, SerializationError};
+use crate::error::{ChannelError, DisconnectReason};
+use crate::packet::{AckRanges, AckRangesIterator, Packet, PacketPartialDeser, Payload, SLICE_SIZE, SerializationError};
 use crate::zero_reinit_buffer;
 use bytes::Bytes;
 use octets::OctetsMut;
@@ -27,6 +27,9 @@ const DISCARD_AFTER: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone)]
 pub struct ConnectionConfig {
     /// The number of bytes that is available per update tick to send messages.
+    ///
+    /// Connections with an ordered reliable transport (e.g. WebSockets) use at least 1200 bytes, the size of the largest
+    /// message fragment, because their messages would otherwise never be sent.
     ///
     /// Default: 60_000, at 60hz this is 28.8 Mbps
     pub available_bytes_per_tick: u64,
@@ -311,6 +314,15 @@ impl RenetClient {
             }
         }
 
+        // Ordered channels cannot skip a message or slice that doesn't fit, so the budget must be able to fit any of them.
+        let has_ordered_substrate = send_channels
+            .iter()
+            .any(|channel| matches!(channel, SendChannel::Unreliable(channel) if channel.has_ordered_reliable_substrate()));
+        let available_bytes_per_tick = match has_ordered_substrate {
+            true => available_bytes_per_tick.max(SLICE_SIZE as u64),
+            false => available_bytes_per_tick,
+        };
+
         let mut receive_channels = Vec::new();
         receive_channels.resize_with(max_receive_channel as usize + 1, || ReceiveChannel::Empty);
         for channel_config in receive_channels_config.iter() {
@@ -322,8 +334,11 @@ impl RenetClient {
             );
 
             match channel_config.send_type {
-                SendType::Unreliable { .. } => {
-                    let channel = ReceiveChannelUnreliable::new(channel_config.channel_id, channel_config.max_memory_usage_bytes);
+                SendType::Unreliable {
+                    ordered_reliable_substrate,
+                } => {
+                    let channel = ReceiveChannelUnreliable::new(channel_config.channel_id, channel_config.max_memory_usage_bytes)
+                        .with_ordered_reliable_substrate(ordered_reliable_substrate);
                     *receive_channel = ReceiveChannel::Unreliable(channel);
                 }
                 SendType::ReliableOrdered { .. } => {
@@ -513,7 +528,14 @@ impl RenetClient {
                 }
             }
             Some(SendChannel::Unreliable(unreliable_channel)) => {
-                unreliable_channel.send_message(message.into());
+                let message = message.into();
+                if unreliable_channel.has_ordered_reliable_substrate() && !unreliable_channel.can_send_message(message.len()) {
+                    // Behave like a reliable channel, which must not drop messages.
+                    let error = ChannelError::ReliableChannelMaxMemoryReached;
+                    self.disconnect_with_reason(DisconnectReason::SendChannelError { channel_id, error });
+                    return;
+                }
+                unreliable_channel.send_message(message);
             }
         }
     }
@@ -634,7 +656,9 @@ impl RenetClient {
                 };
 
                 while let Some(message) = messages.next().map_err(DisconnectReason::PacketDeserialization)? {
-                    channel.process_message(message);
+                    channel
+                        .process_message(message)
+                        .map_err(|error| DisconnectReason::ReceiveChannelError { channel_id, error })?;
                 }
 
                 messages.into_acks_iter().map_err(DisconnectReason::PacketDeserialization)?
@@ -1505,6 +1529,130 @@ mod tests {
             println!(
                 "scenario={scenario:?} direction=server_to_client packets={} bytes={} ack_only={} packets_carrying_acks={}",
                 server_to_client.packets, server_to_client.bytes, server_to_client.ack_only_packets, server_to_client.packets_carrying_acks,
+            );
+        }
+    }
+
+    /// Sends `messages` on a reliable channel over an ordered reliable transport and returns the received messages.
+    ///
+    /// Another channel with a higher priority also sends one byte per tick if `competing_traffic` is set.
+    fn exchange_over_ordered_substrate(available_bytes_per_tick: u64, messages: &[Bytes], competing_traffic: bool) -> Vec<Bytes> {
+        let mut config = ConnectionConfig::test();
+        config.available_bytes_per_tick = available_bytes_per_tick;
+        let mut sender = RenetClient::new(config.clone(), true);
+        let mut receiver = RenetClient::new_from_server(config, true);
+        sender.set_connected();
+        receiver.set_connected();
+
+        for message in messages {
+            sender.send_message(DefaultChannel::ReliableOrdered, message.clone());
+        }
+
+        let mut received = Vec::new();
+        for _ in 0..100 {
+            sender.update(Duration::from_millis(16));
+            receiver.update(Duration::from_millis(16));
+            if competing_traffic {
+                sender.send_message(DefaultChannel::Unreliable, Bytes::from_static(&[1]));
+            }
+            for packet in sender.get_packets_to_send() {
+                receiver.process_packet(packet);
+            }
+            while let Some(message) = receiver.receive_message(DefaultChannel::ReliableOrdered) {
+                received.push(message);
+            }
+        }
+        received
+    }
+
+    fn assert_received(received: &[Bytes], expected: &[Bytes]) {
+        let lens = |messages: &[Bytes]| messages.iter().map(|m| m.len()).collect::<Vec<_>>();
+        assert_eq!(lens(received), lens(expected));
+        assert!(received == expected);
+    }
+
+    #[test]
+    fn ordered_substrate_message_above_tick_budget_is_delivered_in_order() {
+        let messages = [
+            Bytes::from_static(b"before"),
+            Bytes::from(vec![7; 10 * SLICE_SIZE + 1]),
+            Bytes::from_static(b"after"),
+        ];
+        let received = exchange_over_ordered_substrate(3 * SLICE_SIZE as u64, &messages, false);
+        assert_received(&received, &messages);
+    }
+
+    /// A message that fits the budget must not be delayed forever if another channel uses part of the budget every tick.
+    #[test]
+    fn ordered_substrate_message_is_not_starved_by_other_channels() {
+        let messages = [Bytes::from(vec![7; 3 * SLICE_SIZE]), Bytes::from_static(b"after")];
+        let received = exchange_over_ordered_substrate(3 * SLICE_SIZE as u64, &messages, true);
+        assert_received(&received, &messages);
+    }
+
+    #[test]
+    fn ordered_substrate_budget_fits_at_least_one_slice() {
+        let messages = [Bytes::from(vec![7; 3 * SLICE_SIZE]), Bytes::from(vec![8; SLICE_SIZE])];
+        let received = exchange_over_ordered_substrate(1, &messages, false);
+        assert_received(&received, &messages);
+    }
+
+    /// Slices can be delayed for longer than the expiry of incomplete unreliable messages.
+    #[test]
+    fn ordered_substrate_message_survives_long_delay_between_slices() {
+        let mut config = ConnectionConfig::test();
+        config.available_bytes_per_tick = 2 * SLICE_SIZE as u64;
+        let mut sender = RenetClient::new(config.clone(), true);
+        let mut receiver = RenetClient::new_from_server(config, true);
+        sender.set_connected();
+        receiver.set_connected();
+
+        let message = Bytes::from(vec![7; 3 * SLICE_SIZE]);
+        sender.send_message(DefaultChannel::ReliableOrdered, message.clone());
+        for _ in 0..2 {
+            for packet in sender.get_packets_to_send() {
+                receiver.process_packet(packet);
+            }
+            receiver.update(Duration::from_secs(10));
+        }
+        assert_eq!(receiver.receive_message(DefaultChannel::ReliableOrdered), Some(message));
+    }
+
+    #[test]
+    fn full_ordered_substrate_channels_disconnect_instead_of_dropping_messages() {
+        let mut config = ConnectionConfig::test();
+        let mut sender = RenetClient::new(config.clone(), true);
+        for channel in config.server_channels_config.iter_mut().chain(&mut config.client_channels_config) {
+            channel.max_memory_usage_bytes = 2 * SLICE_SIZE;
+        }
+        let channel_id = DefaultChannel::ReliableOrdered.into();
+        let error = ChannelError::ReliableChannelMaxMemoryReached;
+
+        // Sender
+        let mut limited_sender = RenetClient::new(config.clone(), true);
+        limited_sender.set_connected();
+        limited_sender.send_message(DefaultChannel::ReliableOrdered, vec![0; 2 * SLICE_SIZE]);
+        assert!(limited_sender.is_connected());
+        limited_sender.send_message(DefaultChannel::ReliableOrdered, vec![0; 1]);
+        assert_eq!(
+            limited_sender.disconnect_reason(),
+            Some(DisconnectReason::SendChannelError { channel_id, error })
+        );
+
+        // Receiver, with small and sliced messages
+        sender.set_connected();
+        for messages in [vec![vec![0; SLICE_SIZE]; 3], vec![vec![0; 3 * SLICE_SIZE]]] {
+            let mut receiver = RenetClient::new_from_server(config.clone(), true);
+            receiver.set_connected();
+            for message in messages {
+                sender.send_message(DefaultChannel::ReliableOrdered, message);
+            }
+            for packet in sender.get_packets_to_send() {
+                receiver.process_packet(packet);
+            }
+            assert_eq!(
+                receiver.disconnect_reason(),
+                Some(DisconnectReason::ReceiveChannelError { channel_id, error })
             );
         }
     }
