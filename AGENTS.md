@@ -10,6 +10,7 @@ licenses.
 - Make every change on a new branch; do not commit changes directly to `main`.
 - When changes are ready for review or merging, open a pull request. Do not
   merge changes directly without a pull request.
+- Prefer squash merging pull requests.
 - Keep changes focused and explain their behavior and validation in the pull
   request. Do not claim that an issue is fixed or tested without evidence.
 - End every pull request description created with AI assistance with the exact
