@@ -27,6 +27,9 @@ impl SliceConstructor {
     }
 
     pub fn process_slice(&mut self, slice_index: usize, bytes: &[u8]) -> Result<Option<Bytes>, ChannelError> {
+        if self.num_slices == 0 || slice_index >= self.num_slices {
+            return Err(ChannelError::InvalidSliceMessage);
+        }
         let is_last_slice = slice_index == self.num_slices - 1;
         if is_last_slice {
             if bytes.len() > SLICE_SIZE {
@@ -91,5 +94,21 @@ impl SliceConstructorCache {
         old.sliced_data.clear();
         self.received.push(old.received);
         self.sliced_data.push(old.sliced_data);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_slice_index_equal_to_num_slices() {
+        let mut cache = SliceConstructorCache::default();
+        let mut constructor = SliceConstructor::new(0, 2, &mut cache);
+
+        assert_eq!(
+            constructor.process_slice(2, &[0; SLICE_SIZE]),
+            Err(ChannelError::InvalidSliceMessage)
+        );
     }
 }
