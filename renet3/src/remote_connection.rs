@@ -2,7 +2,7 @@ use crate::channel::reliable::{ReceiveChannelReliable, SendChannelReliable};
 use crate::channel::unreliable::{ReceiveChannelUnreliable, SendChannelUnreliable};
 use crate::channel::{ChannelConfig, DefaultChannel, SendType};
 use crate::connection_stats::ConnectionStats;
-use crate::error::DisconnectReason;
+use crate::error::{ChannelError, DisconnectReason};
 use crate::packet::{AckRanges, AckRangesIterator, Packet, PacketPartialDeser, Payload, SerializationError};
 use crate::zero_reinit_buffer;
 use bytes::Bytes;
@@ -497,9 +497,13 @@ impl RenetClient {
     }
 
     /// Send a message to the paired client over a channel.
-    pub fn send_message<I: Into<u8>, B: Into<Bytes>>(&mut self, channel_id: I, message: B) {
+    ///
+    /// Returns an error if the message exceeds the per-tick budget on an ordered reliable transport,
+    /// or if the reliable channel cannot queue the message. A reliable-channel error also disconnects
+    /// this connection, as before.
+    pub fn send_message<I: Into<u8>, B: Into<Bytes>>(&mut self, channel_id: I, message: B) -> Result<(), ChannelError> {
         if self.is_disconnected() {
-            return;
+            return Ok(());
         }
 
         let channel_id = channel_id.into();
@@ -510,10 +514,12 @@ impl RenetClient {
             Some(SendChannel::Reliable(reliable_channel)) => {
                 if let Err(error) = reliable_channel.send_message(message.into()) {
                     self.disconnect_with_reason(DisconnectReason::SendChannelError { channel_id, error });
+                    return Err(error);
                 }
+                Ok(())
             }
             Some(SendChannel::Unreliable(unreliable_channel)) => {
-                unreliable_channel.send_message(message.into());
+                unreliable_channel.send_message(message.into(), self.available_bytes_per_tick)
             }
         }
     }
@@ -1277,7 +1283,7 @@ mod tests {
             // Send: message (no acks)
             {
                 let message: Bytes = vec![5; 5].into();
-                c1.send_message(DefaultChannel::ReliableUnordered, message);
+                c1.send_message(DefaultChannel::ReliableUnordered, message).unwrap();
 
                 let payloads = c1.get_packets_to_send();
                 let (recv_packet, recv_acks) = Packet::from_bytes(payloads[0].as_slice()).unwrap();
@@ -1400,5 +1406,20 @@ mod tests {
                 assert_eq!(c1.pending_acks.iter().map(|r| r.end - r.start).sum::<u64>(), 1); // Ack w/ sequence 2
             }
         }
+    }
+
+    #[test]
+    fn oversized_ordered_substrate_message_returns_error_to_sender() {
+        let mut config = ConnectionConfig::test();
+        config.available_bytes_per_tick = 100;
+        config.downgrade_to_unreliable();
+        let mut client = RenetClient::new(config, false);
+        client.set_connected();
+
+        assert_eq!(
+            client.send_message(DefaultChannel::ReliableUnordered, vec![0; 101]),
+            Err(ChannelError::MessageTooLargeForTickBudget)
+        );
+        assert!(client.send_message(DefaultChannel::ReliableUnordered, vec![1; 3]).is_ok());
     }
 }

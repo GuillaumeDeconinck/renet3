@@ -165,7 +165,9 @@ impl RenetServer {
         let channel_id = channel_id.into();
         let message = message.into();
         for connection in self.connections.values_mut() {
-            connection.send_message(channel_id, message.clone());
+            if let Err(error) = connection.send_message(channel_id, message.clone()) {
+                log::warn!("Failed to broadcast message on channel {channel_id}: {error}");
+            }
         }
     }
 
@@ -178,7 +180,9 @@ impl RenetServer {
                 continue;
             }
 
-            connection.send_message(channel_id, message.clone());
+            if let Err(error) = connection.send_message(channel_id, message.clone()) {
+                log::warn!("Failed to broadcast message on channel {channel_id}: {error}");
+            }
         }
     }
 
@@ -201,10 +205,17 @@ impl RenetServer {
     }
 
     /// Send a message to a client over a channel.
-    pub fn send_message<I: Into<u8>, B: Into<Bytes>>(&mut self, client_id: ClientId, channel_id: I, message: B) {
+    ///
+    /// Returns an error if the client is not connected or if the channel cannot queue the message.
+    pub fn send_message<I: Into<u8>, B: Into<Bytes>>(
+        &mut self,
+        client_id: ClientId,
+        channel_id: I,
+        message: B,
+    ) -> Result<(), crate::error::SendMessageError> {
         match self.connections.get_mut(&client_id) {
-            Some(connection) => connection.send_message(channel_id, message),
-            None => log::error!("Tried to send a message to invalid client {:?}", client_id),
+            Some(connection) => connection.send_message(channel_id, message).map_err(Into::into),
+            None => Err(crate::error::SendMessageError::ClientNotFound),
         }
     }
 

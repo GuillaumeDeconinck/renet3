@@ -139,8 +139,10 @@ fn secure_udp_recovers_from_dropped_datagram_and_disconnects() {
     }
 
     let large = vec![0x5a; 4096];
-    pair.client.send_message(DefaultChannel::ReliableOrdered, b"first".to_vec());
-    pair.client.send_message(DefaultChannel::ReliableOrdered, large.clone());
+    pair.client
+        .send_message(DefaultChannel::ReliableOrdered, b"first".to_vec())
+        .unwrap();
+    pair.client.send_message(DefaultChannel::ReliableOrdered, large.clone()).unwrap();
     pair.drop_next.store(true, Ordering::SeqCst);
     let mut received = Vec::new();
     for _ in 0..400 {
@@ -155,7 +157,9 @@ fn secure_udp_recovers_from_dropped_datagram_and_disconnects() {
     assert_eq!(pair.dropped.load(Ordering::SeqCst), 1);
     assert_eq!(received, [b"first".to_vec(), large]);
 
-    pair.server.send_message(CLIENT, DefaultChannel::ReliableOrdered, b"reply".to_vec());
+    pair.server
+        .send_message(CLIENT, DefaultChannel::ReliableOrdered, b"reply".to_vec())
+        .unwrap();
     let mut reply = None;
     for _ in 0..200 {
         pair.tick();

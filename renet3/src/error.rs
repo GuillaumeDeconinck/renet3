@@ -32,6 +32,8 @@ pub enum ChannelError {
     ReliableChannelMaxMemoryReached,
     /// Received an invalid slice message in the channel.
     InvalidSliceMessage,
+    /// Message exceeds the per-tick byte budget on an ordered reliable transport.
+    MessageTooLargeForTickBudget,
 }
 
 impl fmt::Display for ChannelError {
@@ -41,7 +43,32 @@ impl fmt::Display for ChannelError {
         match *self {
             ReliableChannelMaxMemoryReached => write!(fmt, "reliable channel memory usage was exhausted"),
             InvalidSliceMessage => write!(fmt, "received an invalid slice packet"),
+            MessageTooLargeForTickBudget => write!(fmt, "message exceeds the per-tick byte budget"),
         }
+    }
+}
+
+/// Errors returned when sending a message through a server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendMessageError {
+    ClientNotFound,
+    Channel(ChannelError),
+}
+
+impl fmt::Display for SendMessageError {
+    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ClientNotFound => write!(fmt, "client not found"),
+            Self::Channel(error) => write!(fmt, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for SendMessageError {}
+
+impl From<ChannelError> for SendMessageError {
+    fn from(error: ChannelError) -> Self {
+        Self::Channel(error)
     }
 }
 

@@ -219,7 +219,7 @@ pub fn draw_chat(ui_state: &mut UiState, state: &mut AppState, usernames: HashMa
                 }
                 AppState::ClientChat { client, .. } => {
                     let message = postcard::to_allocvec(&ClientMessages::Text(text)).unwrap();
-                    client.send_message(DefaultChannel::ReliableOrdered, message);
+                    let _ = client.send_message(DefaultChannel::ReliableOrdered, message);
                 }
                 _ => unreachable!(),
             };

@@ -71,7 +71,7 @@ impl ChatServer {
                         usernames: self.usernames.clone(),
                     };
                     let init_message = postcard::to_allocvec(&init_message).unwrap();
-                    self.server.send_message(client_id, DefaultChannel::ReliableOrdered, init_message);
+                    let _ = self.server.send_message(client_id, DefaultChannel::ReliableOrdered, init_message);
                 }
                 ServerEvent::ClientDisconnected { client_id, reason: _ } => {
                     self.visualizer.remove_client(client_id);
@@ -155,7 +155,7 @@ mod tests {
             }
             if initialized && !sent {
                 let message = postcard::to_allocvec(&ClientMessages::Text("Hello".into())).unwrap();
-                client.send_message(DefaultChannel::ReliableOrdered, message);
+                let _ = client.send_message(DefaultChannel::ReliableOrdered, message);
                 sent = true;
             }
             transport.send_packets(&mut client).unwrap();

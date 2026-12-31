@@ -18,7 +18,9 @@ fn test_remote_connection_reliable_channel() {
     assert_eq!(ServerEvent::ClientConnected { client_id }, server.get_event().unwrap());
 
     for _ in 0..200 {
-        server.send_message(client_id, DefaultChannel::ReliableOrdered, Bytes::from("test"));
+        server
+            .send_message(client_id, DefaultChannel::ReliableOrdered, Bytes::from("test"))
+            .unwrap();
     }
 
     let mut count = 0;
@@ -41,7 +43,9 @@ fn test_remote_connection_reliable_channel() {
     let message = Bytes::from("test".repeat(1000));
     let mut count = 0;
     for _ in 0..10 {
-        server.send_message(client_id, DefaultChannel::ReliableOrdered, message.clone());
+        server
+            .send_message(client_id, DefaultChannel::ReliableOrdered, message.clone())
+            .unwrap();
     }
 
     let packets = server.get_packets_to_send(client_id).unwrap();
@@ -80,8 +84,12 @@ fn test_local_client() {
     let connect_event = server.get_event().unwrap();
     assert!(connect_event == ServerEvent::ClientConnected { client_id });
 
-    server.send_message(client_id, DefaultChannel::ReliableOrdered, Bytes::from("test server"));
-    client.send_message(DefaultChannel::ReliableOrdered, Bytes::from("test client"));
+    server
+        .send_message(client_id, DefaultChannel::ReliableOrdered, Bytes::from("test server"))
+        .unwrap();
+    client
+        .send_message(DefaultChannel::ReliableOrdered, Bytes::from("test client"))
+        .unwrap();
     server.process_local_client(client_id, &mut client).unwrap();
 
     let server_message = server.receive_message(client_id, DefaultChannel::ReliableOrdered).unwrap();

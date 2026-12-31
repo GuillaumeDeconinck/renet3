@@ -46,7 +46,9 @@ fn main() {
 
         if client.is_connected() {
             match stdin_channel.try_recv() {
-                Ok(text) => client.send_message(DefaultChannel::ReliableUnordered, text.as_bytes().to_vec()),
+                Ok(text) => {
+                    let _ = client.send_message(DefaultChannel::ReliableUnordered, text.as_bytes().to_vec());
+                }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => panic!("Channel disconnected"),
             }

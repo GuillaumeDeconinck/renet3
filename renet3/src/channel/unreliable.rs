@@ -147,13 +147,16 @@ impl SendChannelUnreliable {
         &self.packets_to_send
     }
 
-    pub fn send_message(&mut self, message: Bytes) {
+    pub fn send_message(&mut self, message: Bytes, available_bytes_per_tick: u64) -> Result<(), ChannelError> {
+        if self.ordered_reliable_substrate && message.len() as u64 > available_bytes_per_tick {
+            return Err(ChannelError::MessageTooLargeForTickBudget);
+        }
         if self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
             log::warn!(
                 "dropped unreliable message sent because channel {} is memory limited",
                 self.channel_id
             );
-            return;
+            return Ok(());
         }
 
         let num_fragments = message.len() / SLICE_SIZE;
@@ -166,6 +169,7 @@ impl SendChannelUnreliable {
 
         self.memory_usage_bytes += message.len();
         self.unreliable_messages.push_back(message);
+        Ok(())
     }
 }
 
@@ -274,8 +278,8 @@ mod tests {
         let message1 = vec![1, 2, 3];
         let message2 = vec![3, 4, 5];
 
-        send.send_message(message1.clone().into());
-        send.send_message(message2.clone().into());
+        send.send_message(message1.clone().into(), u64::MAX).unwrap();
+        send.send_message(message2.clone().into(), u64::MAX).unwrap();
 
         let packets = send.get_packets_to_send(&mut available_bytes);
         for packet in packets {
@@ -308,7 +312,7 @@ mod tests {
 
         let message = vec![5; SLICE_SIZE * 3];
 
-        send.send_message(message.clone().into());
+        send.send_message(message.clone().into(), u64::MAX).unwrap();
 
         let packets = send.get_packets_to_send(&mut available_bytes);
         for packet in packets {
@@ -335,8 +339,8 @@ mod tests {
 
         let message = vec![5; 50];
 
-        send.send_message(message.clone().into());
-        send.send_message(message.into());
+        send.send_message(message.clone().into(), u64::MAX).unwrap();
+        send.send_message(message.into(), u64::MAX).unwrap();
 
         let packets = send.get_packets_to_send(&mut available_bytes);
         for packet in packets {
@@ -360,7 +364,7 @@ mod tests {
         let mut send = SendChannelUnreliable::new(0, usize::MAX, false);
 
         let message: Bytes = vec![0u8; 100].into();
-        send.send_message(message.clone());
+        send.send_message(message.clone(), u64::MAX).unwrap();
 
         // No available bytes
         let mut available_bytes: u64 = 50;
@@ -372,8 +376,8 @@ mod tests {
         let packets = send.get_packets_to_send(&mut available_bytes);
         assert_eq!(packets.len(), 0);
 
-        send.send_message(message.clone());
-        send.send_message(message);
+        send.send_message(message.clone(), u64::MAX).unwrap();
+        send.send_message(message, u64::MAX).unwrap();
 
         // Space for 1 message
         let mut available_bytes: u64 = 100;
@@ -396,7 +400,7 @@ mod tests {
 
         // (4 + 1) * 400 = 2000 = 2 packets
         for _ in 0..400 {
-            send.send_message(message.clone());
+            send.send_message(message.clone(), u64::MAX).unwrap();
         }
 
         let packets = send.get_packets_to_send(&mut available_bytes);
@@ -418,8 +422,11 @@ mod oversized_message_tests {
     #[test]
     fn oversized_ordered_message_does_not_block_later_messages() {
         let mut send = SendChannelUnreliable::new(0, 1_000, true);
-        send.send_message(Bytes::from(vec![0; 101]));
-        send.send_message(Bytes::from_static(&[1, 2, 3]));
+        assert_eq!(
+            send.send_message(Bytes::from(vec![0; 101]), 100),
+            Err(ChannelError::MessageTooLargeForTickBudget)
+        );
+        send.send_message(Bytes::from_static(&[1, 2, 3]), 100).unwrap();
 
         let mut available_bytes = 100;
         let packets = send.get_packets_to_send(&mut available_bytes);
