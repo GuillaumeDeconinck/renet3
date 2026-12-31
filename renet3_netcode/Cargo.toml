@@ -130,7 +130,7 @@ urlencoding = { version = "2.1", optional = true }
 
 # WebTransport server
 anyhow = { version = "1.0", optional = true }
-wtransport = { version = "0.6", optional = true, default-features = false, features = [
+wtransport = { version = "0.7", optional = true, default-features = false, features = [
   "quinn",
   "self-signed",
 ] }
