@@ -344,6 +344,13 @@ impl ReceiveChannelReliable {
             return Ok(());
         }
 
+        if let ReliableOrder::Unordered { received_messages, .. } = &self.reliable_order
+            && received_messages.contains(&slice.message_id)
+        {
+            // Message already assembled and read. Reassembling it again would reserve memory that may never be released.
+            return Ok(());
+        }
+
         if self
             .slices
             .get(&slice.message_id)
@@ -698,5 +705,42 @@ mod fragment_count_tests {
             payload: vec![1; SLICE_SIZE].into(),
         };
         assert_eq!(receive.process_slice(mismatched), Err(ChannelError::InvalidSliceMessage));
+    }
+}
+
+#[cfg(test)]
+mod duplicate_slice_tests {
+    use super::*;
+
+    fn slice(message_id: u64, slice_index: usize) -> Slice {
+        Slice {
+            message_id,
+            slice_index,
+            num_slices: 2,
+            payload: vec![0; SLICE_SIZE].into(),
+        }
+    }
+
+    /// Slices are resent if their acks are lost, so they can arrive after the message was assembled and read.
+    #[test]
+    fn unordered_channel_ignores_slices_of_received_messages() {
+        let mut receive = ReceiveChannelReliable::new(10 * SLICE_SIZE, false);
+
+        // Message 0 is missing, which keeps later messages from being treated as old.
+        for message_id in 1..=20 {
+            receive.process_slice(slice(message_id, 0)).unwrap();
+            receive.process_slice(slice(message_id, 1)).unwrap();
+            assert_eq!(receive.receive_message().unwrap().len(), 2 * SLICE_SIZE);
+
+            receive.process_slice(slice(message_id, 1)).unwrap();
+            assert_eq!(receive.memory_usage_bytes, 0);
+            assert!(receive.slices.is_empty());
+        }
+
+        // The missing message is still accepted.
+        receive.process_message(vec![1].into(), 0).unwrap();
+        assert_eq!(receive.receive_message().unwrap(), Bytes::from(vec![1]));
+        assert_eq!(receive.receive_message(), None);
+        assert_eq!(receive.memory_usage_bytes, 0);
     }
 }
