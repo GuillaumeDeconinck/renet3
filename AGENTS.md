@@ -51,7 +51,8 @@ licenses.
 Run checks appropriate to the change and report what was and was not run.
 The repository CI uses `cargo test`,
 `cargo clippy --workspace --all-targets --all-features -- -D warnings`,
-`cargo fmt --all --check`, `taplo fmt --check`, and a spelling check.
+`cargo fmt --all --check`, `taplo fmt --check`, a WASM check of
+`examples/echo_client_wasm`, and a spelling check.
 Some features require additional platforms or dependencies; state any limits.
 Respect the user's instructions when they restrict executing code, tests, or
 network access. For documentation-only changes, a focused diff review is
