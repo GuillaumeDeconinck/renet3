@@ -742,7 +742,9 @@ impl NetcodeServer {
                         );
                         return Ok(ServerResult::None);
                     }
-                    match self.clients.iter().position(|c| c.is_none()) {
+                    let connected_clients = self.clients.iter().filter(|client| client.is_some()).count();
+                    let available_slot = self.clients.iter().take(self.max_clients).position(|client| client.is_none());
+                    match (connected_clients < self.max_clients).then_some(available_slot).flatten() {
                         None => {
                             let packet = Packet::ConnectionDenied;
                             let len = packet.encode(
