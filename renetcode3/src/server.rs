@@ -854,6 +854,12 @@ impl NetcodeServer {
         let max_clients = max_clients.min(NETCODE_MAX_CLIENTS);
         log::debug!("Netcode max_clients set to {}", max_clients);
 
+        if max_clients > self.clients.len() {
+            let mut clients = std::mem::take(&mut self.clients).into_vec();
+            clients.resize_with(max_clients, || None);
+            self.clients = clients.into_boxed_slice();
+        }
+
         self.max_clients = max_clients;
     }
 
