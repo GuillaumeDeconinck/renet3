@@ -1,13 +1,40 @@
 # CHANGELOG
 
-## Unreleased
+## 2.0.0-beta.1 - 12/31/26
 
+First version of the Renet3 fork, based on Renet2 1.0.2. The new `netcode` protocol version has not been tested in a released game yet.
+
+### Breaking changes
+
+- Rename the `renet2` crates to `renet3`, and `renetcode2` to `renetcode3`.
+- Remove the Bevy and Bevy Replicon integrations, including the Bevy features of the remaining crates.
+- Require Rust 1.101.
 - Update `renetcode3` to version 1.03 of the `netcode` protocol. **Breaking change to connect tokens and packets**: clients, servers and services that issue connect tokens must be updated together. Previous versions are refused.
   - [GHSA-8mrq-q9c6-h23v](https://github.com/mas-bandwidth/netcode/security/advisories/GHSA-8mrq-q9c6-h23v): encryption nonce reuse when a connect token is used by several connection attempts or servers. Each connection attempt now has its own packet keys.
   - A connect token can only be used by one connection attempt on a server, even if that attempt did not finish connecting. Request a new token for each attempt.
   - Servers forget a pending client when it disconnects during the handshake.
   - `NetcodeClient::disconnect` returns `None` if the server has not responded yet.
   - `Packet` has new fields for the client salt and server nonce, and `NetcodeError` has a new `InvalidPacketSize` variant.
+
+### Behavior changes
+
+- `NetcodeClientTransport::update` no longer returns `ConnectionReset` errors. A client connecting to a closed port times out, or tries the next address in its connect token.
+- `NetcodeServerTransport::update` receives a limited number of packets from each socket, and continues in the next update.
+- The WebSocket server limits the number and duration of unfinished handshakes, and disconnects clients whose outgoing queue is full instead of dropping packets.
+
+### Fixes
+
+- Fix panics and incorrect memory accounting caused by malformed message fragments.
+- Fix clients failing to connect when the server's first keepalive is lost.
+- Fix clients never timing out if sending to a stopped server on Windows.
+- Fix replayed handshake packets keeping the slot of a disconnected client in use.
+- Fix clients rejecting packets from the next server in their connect token as replays.
+- Fix `NetcodeServer::set_max_clients` not adding slots when raising the limit, and pending clients exceeding a lowered limit.
+- Fix oversized datagrams on Windows, and other socket errors, disrupting the server's update.
+- Fix memory leaks from incomplete unreliable messages, and from late fragments of `ReliableUnordered` messages.
+- Fix the order of deferred messages, and large messages never being sent, in channels using `ordered_reliable_substrate`.
+- Fix the WebSocket server dropping received packets when its queue is full.
+- Fix bandwidth statistics being infinite or NaN at startup.
 
 ## 1.0.2 - 12/11/26
 
