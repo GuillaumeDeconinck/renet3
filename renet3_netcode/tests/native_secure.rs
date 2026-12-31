@@ -13,7 +13,7 @@ use std::{
 use renet3::{ConnectionConfig, DefaultChannel, RenetClient, RenetServer};
 use renet3_netcode::{
     ClientAuthentication, ClientSocket, ConnectToken, NETCODE_USER_DATA_BYTES, NativeSocket, NetcodeClientTransport,
-    NetcodeServerTransport, NetcodeTransportError, ServerAuthentication, ServerSetupConfig,
+    NetcodeDisconnectReason, NetcodeServerTransport, NetcodeTransportError, ServerAuthentication, ServerSetupConfig,
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -187,4 +187,64 @@ fn secure_udp_rejects_token_signed_with_wrong_key() {
         assert_eq!(pair.server_transport.connected_clients(), 0);
     }
     assert!(!pair.client_transport.is_connected());
+}
+
+/// Windows reports an error when receiving a datagram that is larger than the buffer.
+#[test]
+fn oversized_datagrams_do_not_interrupt_server() {
+    let mut pair = Pair::new(&KEY);
+    let server_addr = pair.server_transport.addresses()[0];
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+
+    for _ in 0..200 {
+        for _ in 0..3 {
+            stranger.send_to(&[0; 2000], server_addr).unwrap();
+        }
+        // Panics if the server reports an error.
+        pair.tick();
+        if pair.client_transport.is_connected() && pair.server.is_connected(CLIENT) {
+            return;
+        }
+    }
+    panic!("client did not connect");
+}
+
+/// Windows reports an error on the client's socket for each packet that it sent to a closed port.
+#[test]
+fn client_times_out_after_server_socket_closes() {
+    let mut pair = Pair::new(&KEY);
+    for _ in 0..200 {
+        pair.tick();
+        if pair.client_transport.is_connected() {
+            break;
+        }
+    }
+    assert!(pair.client_transport.is_connected());
+
+    let Pair {
+        server_transport,
+        mut client,
+        mut client_transport,
+        ..
+    } = pair;
+    drop(server_transport);
+
+    // The timeout is 5 seconds.
+    let tick = Duration::from_millis(100);
+    for _ in 0..60 {
+        client.update(tick);
+        client_transport.update(tick, &mut client).unwrap();
+        if client_transport.is_disconnected() {
+            assert_eq!(
+                client_transport.disconnect_reason(),
+                Some(NetcodeDisconnectReason::ConnectionTimedOut)
+            );
+            return;
+        }
+        client.send_message(DefaultChannel::Unreliable, vec![1; 100]);
+        client_transport.send_packets(&mut client).unwrap();
+        // Lets the error for the sent packet arrive.
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("client did not time out");
 }
