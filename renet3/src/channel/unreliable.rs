@@ -16,12 +16,15 @@ pub struct SendChannelUnreliable {
     channel_id: u8,
     unreliable_messages: VecDeque<Bytes>,
     sliced_message_id: u64,
+    /// Next slice to send of the first queued message. Only used if `ordered_reliable_substrate` is set, otherwise all
+    /// slices of a message are sent in the same tick.
+    next_slice: usize,
     max_memory_usage_bytes: usize,
     memory_usage_bytes: usize,
     // If the underlying networking substrate is ordered-reliable (e.g. WebSockets), then renet3
     // can use unreliable channels to avoid redundant message acking. This setting ensures
     // unreliable channels will behave like reliable channels by not dropping messages when
-    // there are too many bytes to send in one tick.
+    // there are too many bytes to send in one tick. Large messages are sent across multiple ticks.
     ordered_reliable_substrate: bool,
     // ----- Scratch space -----
     // Drained after use
@@ -38,6 +41,8 @@ pub struct ReceiveChannelUnreliable {
     slices_last_received: BTreeMap<u64, Duration>,
     max_memory_usage_bytes: usize,
     memory_usage_bytes: usize,
+    // See `SendChannelUnreliable`. Messages must not be dropped if this is set.
+    ordered_reliable_substrate: bool,
     // ----- Scratch space -----
     slice_cache: SliceConstructorCache,
 }
@@ -48,12 +53,17 @@ impl SendChannelUnreliable {
             channel_id,
             unreliable_messages: VecDeque::new(),
             sliced_message_id: 0,
+            next_slice: 0,
             max_memory_usage_bytes,
             memory_usage_bytes: 0,
             ordered_reliable_substrate,
             packets_to_send: Vec::new(),
             small_messages_cache: Vec::new(),
         }
+    }
+
+    pub fn has_ordered_reliable_substrate(&self) -> bool {
+        self.ordered_reliable_substrate
     }
 
     pub fn can_send_message(&self, size_bytes: usize) -> bool {
@@ -76,28 +86,44 @@ impl SendChannelUnreliable {
         let mut small_messages = self.small_messages_cache.pop().unwrap_or_default();
         let mut small_messages_bytes = 0;
 
-        let mut overflow_messages = vec![];
-        let mut overflow_trigger = false;
-
         while let Some(message) = self.unreliable_messages.pop_front() {
-            self.memory_usage_bytes -= message.len();
-            if *available_bytes < message.len() as u64 || overflow_trigger {
-                // Drop or save message, no available bytes to send.
+            let is_sliced = message.len() > SLICE_SIZE;
+            // On an ordered substrate only the next slice needs to fit, the remaining slices can be sent in later ticks.
+            let required_bytes = if self.ordered_reliable_substrate && is_sliced {
+                message.len().min((self.next_slice + 1) * SLICE_SIZE) - self.next_slice * SLICE_SIZE
+            } else {
+                message.len()
+            };
+            if *available_bytes < required_bytes as u64 {
                 if self.ordered_reliable_substrate {
-                    overflow_messages.push(message);
-                    // Once this is triggered, we stop sending messages so the 'ordered' setting can be maintained.
-                    overflow_trigger = true;
+                    // Stop sending messages so their order is maintained.
+                    self.unreliable_messages.push_front(message);
+                    break;
                 }
+                // Drop message, no available bytes to send.
+                self.memory_usage_bytes -= message.len();
                 continue;
             }
 
-            *available_bytes -= message.len() as u64;
-            if message.len() > SLICE_SIZE {
-                let num_slices = message.len().div_ceil(SLICE_SIZE);
+            if is_sliced {
+                if self.ordered_reliable_substrate && !small_messages.is_empty() {
+                    // Small messages queued before this one must also be sent before it.
+                    self.packets_to_send.push(Packet::SmallUnreliable {
+                        channel_id: self.channel_id,
+                        messages: std::mem::replace(&mut small_messages, self.small_messages_cache.pop().unwrap_or_default()),
+                    });
+                    small_messages_bytes = 0;
+                }
 
-                for slice_index in 0..num_slices {
+                let num_slices = message.len().div_ceil(SLICE_SIZE);
+                while self.next_slice < num_slices {
+                    let slice_index = self.next_slice;
                     let start = slice_index * SLICE_SIZE;
-                    let end = if slice_index == num_slices - 1 { message.len() } else { (slice_index + 1) * SLICE_SIZE };
+                    let end = message.len().min(start + SLICE_SIZE);
+                    if *available_bytes < (end - start) as u64 {
+                        break;
+                    }
+                    *available_bytes -= (end - start) as u64;
                     let payload = message.slice(start..end);
 
                     let slice = Slice {
@@ -111,10 +137,21 @@ impl SendChannelUnreliable {
                         channel_id: self.channel_id,
                         slice,
                     });
+                    self.next_slice += 1;
                 }
 
+                if self.next_slice < num_slices {
+                    // Continue with the remaining slices in the next tick.
+                    self.unreliable_messages.push_front(message);
+                    break;
+                }
+
+                self.memory_usage_bytes -= message.len();
+                self.next_slice = 0;
                 self.sliced_message_id += 1;
             } else {
+                *available_bytes -= message.len() as u64;
+                self.memory_usage_bytes -= message.len();
                 let serialized_size = message.len() + octets::varint_len(message.len() as u64);
                 if small_messages_bytes + serialized_size > SLICE_SIZE {
                     self.packets_to_send.push(Packet::SmallUnreliable {
@@ -127,11 +164,6 @@ impl SendChannelUnreliable {
                 small_messages_bytes += serialized_size;
                 small_messages.push(message);
             }
-        }
-
-        for message in overflow_messages {
-            self.memory_usage_bytes += message.len();
-            self.unreliable_messages.push_front(message);
         }
 
         // Generate final packet for remaining small messages
@@ -157,7 +189,7 @@ impl SendChannelUnreliable {
         }
 
         let num_fragments = message.len() / SLICE_SIZE;
-        if num_fragments > 20 {
+        if num_fragments > 20 && !self.ordered_reliable_substrate {
             log::warn!(
                 "Sending an unreliable message with {num_fragments} fragments, messages with this many fragments are susceptible to packet loss. \
                 Consider breaking your message into smaller ones or using a reliable channel"
@@ -178,27 +210,40 @@ impl ReceiveChannelUnreliable {
             messages: VecDeque::new(),
             memory_usage_bytes: 0,
             max_memory_usage_bytes,
+            ordered_reliable_substrate: false,
             slice_cache: SliceConstructorCache::default(),
         }
     }
 
-    pub fn process_message(&mut self, message: Bytes) {
+    pub fn with_ordered_reliable_substrate(mut self, ordered_reliable_substrate: bool) -> Self {
+        self.ordered_reliable_substrate = ordered_reliable_substrate;
+        self
+    }
+
+    pub fn process_message(&mut self, message: Bytes) -> Result<(), ChannelError> {
         if self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
+            if self.ordered_reliable_substrate {
+                return Err(ChannelError::ReliableChannelMaxMemoryReached);
+            }
             log::warn!(
                 "dropped unreliable message received because channel {} is memory limited",
                 self.channel_id
             );
-            return;
+            return Ok(());
         }
 
         self.memory_usage_bytes += message.len();
         self.messages.push_back(message);
+        Ok(())
     }
 
     pub fn process_slice(&mut self, slice: Slice, current_time: Duration) -> Result<(), ChannelError> {
         if !self.slices.contains_key(&slice.message_id) {
             let message_len = slice.num_slices * SLICE_SIZE;
             if self.memory_usage_bytes + message_len > self.max_memory_usage_bytes {
+                if self.ordered_reliable_substrate {
+                    return Err(ChannelError::ReliableChannelMaxMemoryReached);
+                }
                 log::warn!(
                     "dropped unreliable slice message received because channel {} is memory limited",
                     self.channel_id
@@ -228,6 +273,11 @@ impl ReceiveChannelUnreliable {
     }
 
     pub fn discard_incomplete_old_slices(&mut self, current_time: Duration) {
+        if self.ordered_reliable_substrate {
+            // The remaining slices will arrive eventually, they may be delayed by the sender's byte budget.
+            return;
+        }
+
         let mut lost_messages: Vec<u64> = Vec::new();
         for (&message_id, last_received) in self.slices_last_received.iter() {
             const DISCARD_AFTER: Duration = Duration::from_secs(3);
@@ -283,7 +333,7 @@ mod tests {
                 unreachable!();
             };
             for message in messages {
-                recv.process_message(message.clone());
+                recv.process_message(message.clone()).unwrap();
             }
         }
 
@@ -347,7 +397,7 @@ mod tests {
             // Second message was dropped
             assert_eq!(messages.len(), 1);
             for message in messages {
-                recv.process_message(message.clone());
+                recv.process_message(message.clone()).unwrap();
             }
         }
 
