@@ -344,6 +344,14 @@ impl ReceiveChannelReliable {
             return Ok(());
         }
 
+        if self
+            .slices
+            .get(&slice.message_id)
+            .is_some_and(|constructor| constructor.num_slices != slice.num_slices)
+        {
+            return Err(ChannelError::InvalidSliceMessage);
+        }
+
         if !self.slices.contains_key(&slice.message_id) {
             let message_len = slice.num_slices * SLICE_SIZE;
             if self.memory_usage_bytes + message_len > self.max_memory_usage_bytes {
