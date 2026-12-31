@@ -93,3 +93,19 @@ impl SliceConstructorCache {
         self.sliced_data.push(old.sliced_data);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_slice_index_equal_to_num_slices() {
+        let mut cache = SliceConstructorCache::default();
+        let mut constructor = SliceConstructor::new(0, 2, &mut cache);
+
+        assert_eq!(
+            constructor.process_slice(2, &[0; SLICE_SIZE]),
+            Err(ChannelError::InvalidSliceMessage)
+        );
+    }
+}

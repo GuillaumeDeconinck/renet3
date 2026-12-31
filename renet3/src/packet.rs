@@ -777,6 +777,24 @@ mod tests {
     }
 
     #[test]
+    fn rejects_slice_index_equal_to_num_slices() {
+        let packet = Packet::UnreliableSlice {
+            channel_id: 0,
+            slice: Slice {
+                message_id: 0,
+                slice_index: 2,
+                num_slices: 2,
+                payload: Bytes::from_static(&[1]),
+            },
+        };
+        let mut buffer = [0u8; MAX_PAYLOAD_BYTES];
+        let mut b = octets::OctetsMut::with_slice(&mut buffer);
+        let (len, _) = packet.to_bytes(&mut b, None).unwrap();
+
+        assert!(PacketPartialDeser::from_raw_bytes(&buffer[..len]).is_err());
+    }
+
+    #[test]
     fn serialize_small_reliable_packet_with_acks() {
         let mut ack_buffer = [0u8; MAX_PAYLOAD_BYTES];
         let mut buffer = [0u8; MAX_PAYLOAD_BYTES];
