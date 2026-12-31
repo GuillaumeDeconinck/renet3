@@ -326,3 +326,92 @@ fn handle_server_result(server_result: ServerResult, sockets: &mut [Box<dyn Serv
         }
     }
 }
+
+#[cfg(test)]
+mod receive_budget_tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Debug)]
+    struct PacketBatchSocket {
+        packets_remaining: usize,
+        packets_returned: Arc<AtomicUsize>,
+        addr: SocketAddr,
+    }
+
+    impl ServerSocket for PacketBatchSocket {
+        fn is_encrypted(&self) -> bool {
+            false
+        }
+
+        fn is_reliable(&self) -> bool {
+            false
+        }
+
+        fn addr(&self) -> io::Result<SocketAddr> {
+            Ok(self.addr)
+        }
+
+        fn is_closed(&mut self) -> bool {
+            false
+        }
+
+        fn close(&mut self) {}
+
+        fn connection_denied(&mut self, _addr: SocketAddr) {}
+
+        fn connection_accepted(&mut self, _client_id: u64, _addr: SocketAddr) {}
+
+        fn disconnect(&mut self, _addr: SocketAddr) {}
+
+        fn preupdate(&mut self) {}
+
+        fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            if self.packets_remaining == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.packets_remaining -= 1;
+            self.packets_returned.fetch_add(1, Ordering::Relaxed);
+            Ok((0, self.addr))
+        }
+
+        fn postupdate(&mut self) {}
+
+        fn send(&mut self, _addr: SocketAddr, _packet: &[u8]) -> Result<(), NetcodeTransportError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn receives_at_most_256_packets_per_socket_per_update() {
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let packets_returned = Arc::new(AtomicUsize::new(0));
+        let socket = PacketBatchSocket {
+            packets_remaining: 300,
+            packets_returned: Arc::clone(&packets_returned),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: 1,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Unsecure,
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        transport.update(Duration::ZERO, &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 256);
+
+        transport.update(Duration::from_millis(16), &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
+    }
+}
