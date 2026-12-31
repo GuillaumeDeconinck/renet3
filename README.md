@@ -1,9 +1,35 @@
-# Renet2
+# Renet3
 
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
-*Fork of [renet](https://github.com/lucaspoffo/renet)*
+Renet3 is an independent fork of [Renet2](https://github.com/UkoeHB/renet2),
+which is itself a fork of [Renet](https://github.com/lucaspoffo/renet). It is
+maintained for the needs of its maintainer's games, with the aim of fixing
+issues encountered in those games. The existing crate names and APIs still
+use `renet2`.
+
+This fork has not yet incorporated the fixes identified during its initial
+review. In particular, review the networking code before exposing a server to
+untrusted clients.
+
+## Using the fork
+
+The packages retain their existing names. To use the core and UDP transport
+from this repository, add them to your game's `Cargo.toml`, pinning both to
+the same reviewed commit:
+
+```toml
+renet2 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+renet2_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", rev = "<commit-sha>" }
+```
+
+## License
+
+The library crates are available under either the [MIT license](LICENSE-MIT)
+or the [Apache License, Version 2.0](LICENSE-APACHE), at your option. The
+original copyright notices and project history are retained. Dependencies and
+assets may have their own licenses.
 
 Renet2 is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
 

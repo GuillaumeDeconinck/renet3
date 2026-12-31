@@ -15,7 +15,7 @@ keywords = [
   "server-authoritative",
 ]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/UkoeHB/renet2"
+repository = "https://github.com/GuillaumeDeconinck/renet3"
 
 [package.metadata.docs.rs]
 all-features = true

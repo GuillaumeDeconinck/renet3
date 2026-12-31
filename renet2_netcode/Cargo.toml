@@ -7,7 +7,7 @@ edition = "2024"
 keywords = ["gamedev", "networking"]
 license = "MIT OR Apache-2.0"
 readme = "../README.md"
-repository = "https://github.com/UkoeHB/renet2"
+repository = "https://github.com/GuillaumeDeconinck/renet3"
 
 [package.metadata.docs.rs]
 features = [
