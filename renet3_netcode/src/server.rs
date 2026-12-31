@@ -164,7 +164,7 @@ impl NetcodeServerTransport {
         for socket_id in 0..self.sockets.len() {
             self.sockets[socket_id].preupdate();
 
-            loop {
+            for _ in 0..256 {
                 match self.sockets[socket_id].try_recv(&mut self.buffer) {
                     Ok((len, addr)) => {
                         let server_result = self.netcode_server.process_packet(socket_id, addr, &mut self.buffer[..len]);
