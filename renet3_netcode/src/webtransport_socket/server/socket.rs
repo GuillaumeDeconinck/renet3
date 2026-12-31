@@ -99,10 +99,11 @@ impl WebTransportServerConfig {
         // That would be useful for long-lived servers whose clients are using ServerCertHash, since then you could
         // specify many certificates (for the expected lifetime of the server) or even inject fresh ones via atomics
         // and channels.
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
-        let mut tls_config = rustls::ServerConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        let mut tls_config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth()
             .with_single_cert(vec![self.cert], self.key)?;
 
@@ -705,4 +706,16 @@ fn extract_client_connection_req(path: &str) -> Result<Vec<u8>, wtransport::erro
     let connection_req = urlencoding::decode_binary(encoded.as_bytes());
 
     Ok(connection_req.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WebTransportServerConfig;
+
+    #[test]
+    fn self_signed_config_builds_for_quic() {
+        let listen = "127.0.0.1:0".parse().unwrap();
+        let (config, _) = WebTransportServerConfig::new_selfsigned(listen, 1).unwrap();
+        config.create_server_config().unwrap();
+    }
 }

@@ -134,8 +134,7 @@ impl GameServerSetupConfig {
     /// Format: (cert chain, private key).
     /// Files must be PEM encoded.
     ///
-    /// If there is no `rustls::crypto::CryptoProvider` installed, then the `ring` default provider will be
-    /// auto-installed.
+    /// Uses the installed rustls provider, or AWS-LC if no default is installed.
     #[cfg(feature = "ws-rustls")]
     pub fn get_rustls_server_config(cert_chain: &PathBuf, privkey: &PathBuf) -> Result<std::sync::Arc<rustls::ServerConfig>, String> {
         use rustls_pki_types::pem::PemObject;
@@ -150,10 +149,12 @@ impl GameServerSetupConfig {
         })?;
         let privkey = rustls_pki_types::PrivateKeyDer::from_pem_file(privkey)
             .map_err(|err| format!("failed reading {privkey:?} for websocket certs privkey: {err:?}"))?;
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
-        let config = rustls::ServerConfig::builder()
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|err| format!("failed selecting rustls protocol versions: {err:?}"))?
             .with_no_client_auth()
             .with_single_cert(certs, privkey)
             .map_err(|err| format!("failed building rustls serverconfig with websocket certs: {err:?}"))?;

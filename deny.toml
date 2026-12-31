@@ -19,10 +19,10 @@ allow = [
 [advisories]
 version = 2
 ignore = [
-  "RUSTSEC-2024-0436",
-  "RUSTSEC-2025-0134",
-  "RUSTSEC-2024-0384",
-  "RUSTSEC-2025-0141",
+  "RUSTSEC-2024-0436", # paste is unmaintained
+  "RUSTSEC-2025-0134", # rustls-pemfile is unmaintained
+  "RUSTSEC-2024-0384", # instant is unmaintained
+  "RUSTSEC-2025-0141", # bincode is unmaintained
 ]
 
 [bans]
