@@ -4135,7 +4135,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "renet3"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "bytes",
  "env_logger",
@@ -4145,7 +4145,7 @@ dependencies = [
 
 [[package]]
 name = "renet3_netcode"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4187,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "renet3_setup"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "enfync",
  "getrandom 0.4.4",
@@ -4206,7 +4206,7 @@ dependencies = [
 
 [[package]]
 name = "renet3_steam"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "env_logger",
  "log",
@@ -4216,7 +4216,7 @@ dependencies = [
 
 [[package]]
 name = "renet3_visualizer"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "egui",
  "renet3",
@@ -4224,7 +4224,7 @@ dependencies = [
 
 [[package]]
 name = "renetcode3"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 dependencies = [
  "chacha20",
  "chacha20poly1305",

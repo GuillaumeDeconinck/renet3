@@ -1,6 +1,6 @@
 [package]
 name = "renet3_visualizer"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 keywords = ["gamedev", "networking"]
 description = "Egui metrics visualizer for the renet3 crate"
 repository = "https://github.com/GuillaumeDeconinck/renet3"
@@ -14,5 +14,5 @@ all-features = true
 rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
 [dependencies]
-renet3 = { path = "../renet3", version = "1.0.2" }
+renet3 = { path = "../renet3", version = "2.0.0-beta.1" }
 egui = "0.38"

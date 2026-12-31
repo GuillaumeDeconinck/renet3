@@ -1,6 +1,6 @@
 [package]
 name = "renet3_netcode"
-version = "1.0.2"
+version = "2.0.0-beta.1"
 authors = ["koe <ukoe@protonmail.com>"]
 description = "Netcode integration for renet3"
 edition = "2024"
@@ -106,8 +106,8 @@ ws_client_transport = [
 bytes = "1.1"
 log = "0.4"
 octets = "0.3"
-renetcode3 = { path = "../renetcode3", version = "1.0.2" }
-renet3 = { path = "../renet3", version = "1.0.2" }
+renetcode3 = { path = "../renetcode3", version = "2.0.0-beta.1" }
+renet3 = { path = "../renet3", version = "2.0.0-beta.1" }
 hmac-sha256 = { version = "1.1" }
 url = { version = "2.4" }
 serde = { version = "1.0", optional = true, features = ["derive"] }
