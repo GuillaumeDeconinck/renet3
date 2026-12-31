@@ -664,10 +664,10 @@ impl NetcodeServer {
                 packet.packet_type()
             );
 
-            if !matches!(packet, Packet::ConnectionRequest { .. }) {
-                // Once connected, client keepalive must only be tied to authenticated packets otherwise
-                // someone spoofing the client's address can zombify the connection after the real client
-                // disconnects (which traps a client slot).
+            if matches!(packet, Packet::KeepAlive { .. } | Packet::Payload(_) | Packet::Disconnect) {
+                // Once connected, client keepalive must only be tied to authenticated packets with replay
+                // protection otherwise someone spoofing the client's address can zombify the connection after
+                // the real client disconnects (which traps a client slot). Handshake packets can be replayed.
                 client.last_packet_received_time = self.current_time;
             }
             match client.state {
