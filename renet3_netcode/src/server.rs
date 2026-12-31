@@ -172,7 +172,7 @@ impl NetcodeServerTransport {
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(ref e) if e.kind() == io::ErrorKind::Interrupted => break,
-                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => break,
+                    Err(ref e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
                     Err(e) => {
                         transport_errors.push(e.into());
                         break;
@@ -338,6 +338,7 @@ mod tests {
 
     #[derive(Debug)]
     struct ErrorThenWouldBlockSocket {
+        error: io::ErrorKind,
         receive_calls: Arc<AtomicUsize>,
         addr: SocketAddr,
     }
@@ -371,7 +372,7 @@ mod tests {
 
         fn try_recv(&mut self, _buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
             if self.receive_calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                Err(io::Error::other("injected fatal socket error"))
+                Err(self.error.into())
             } else {
                 Err(io::ErrorKind::WouldBlock.into())
             }
@@ -384,12 +385,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stops_receiving_from_socket_after_nonrecoverable_error() {
+    /// Runs one update on a socket that returns `error` once. Returns the update result and number of receive calls.
+    fn update_with_socket_error(error: io::ErrorKind) -> (Result<(), Vec<NetcodeTransportError>>, usize) {
         const TEST_KEY: &[u8; renetcode3::NETCODE_KEY_BYTES] = b"an example very very secret key.";
         let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
         let receive_calls = Arc::new(AtomicUsize::new(0));
         let socket = ErrorThenWouldBlockSocket {
+            error,
             receive_calls: Arc::clone(&receive_calls),
             addr,
         };
@@ -407,7 +409,23 @@ mod tests {
         .unwrap();
         let mut server = RenetServer::new(renet3::ConnectionConfig::test());
 
-        assert!(transport.update(Duration::ZERO, &mut server).is_err());
-        assert_eq!(receive_calls.load(Ordering::Relaxed), 1);
+        let result = transport.update(Duration::ZERO, &mut server);
+        (result, receive_calls.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn stops_receiving_from_socket_after_nonrecoverable_error() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::Other);
+        assert!(result.is_err());
+        assert_eq!(receive_calls, 1);
+    }
+
+    /// Windows reports `ConnectionReset` on a UDP socket when an earlier send reached a closed port. It must not prevent
+    /// receiving packets from other clients.
+    #[test]
+    fn keeps_receiving_from_socket_after_connection_reset() {
+        let (result, receive_calls) = update_with_socket_error(io::ErrorKind::ConnectionReset);
+        assert!(result.is_ok());
+        assert_eq!(receive_calls, 2);
     }
 }
