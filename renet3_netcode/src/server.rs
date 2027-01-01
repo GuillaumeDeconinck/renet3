@@ -5,7 +5,7 @@ use renetcode3::{ServerAuthentication, ServerSocketConfig};
 
 use renet3::{ClientId, DisconnectReason, RenetServer};
 
-use super::{NetcodeTransportError, ServerSocket};
+use super::{NetcodeTransportError, ServerSocket, send_disconnect_packet};
 
 /// Windows error for received datagrams that are larger than the buffer. The datagram is discarded.
 const WSAEMSGSIZE: i32 = 10040;
@@ -351,7 +351,10 @@ fn handle_server_result(server_result: ServerResult, sockets: &mut [Box<dyn Serv
             }
             reliable_server.remove_connection(client_id);
             if let Some(payload) = payload {
-                send_packet(sockets, payload, socket_id, addr);
+                let socket = &mut sockets[socket_id];
+                if let Err(err) = send_disconnect_packet(socket.is_reliable(), || socket.send(addr, payload)) {
+                    log::trace!("Failed to send disconnect packet to {socket_id}/{addr}: {err}");
+                }
             }
             sockets[socket_id].disconnect(addr);
         }

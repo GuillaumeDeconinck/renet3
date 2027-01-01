@@ -31,6 +31,16 @@ pub use renetcode3::{
     NetcodeError, ServerAuthentication, ServerConfig, ServerSocketConfig, TokenGenerationError, generate_random_bytes,
 };
 
+/// Sends a disconnect packet with `send`.
+///
+/// Nothing is sent after it, so a lost packet would only be noticed once the connection times out. It is repeated for sockets
+/// that are not reliable, as in the reference implementation of `netcode`. The receiver ignores the repeated packets.
+fn send_disconnect_packet<E>(is_reliable: bool, mut send: impl FnMut() -> Result<(), E>) -> Result<(), E> {
+    const NUM_DISCONNECT_PACKETS: usize = 10;
+    let num_packets = if is_reliable { 1 } else { NUM_DISCONNECT_PACKETS };
+    (0..num_packets).try_for_each(|_| send())
+}
+
 #[derive(Debug)]
 pub enum NetcodeTransportError {
     Netcode(NetcodeError),

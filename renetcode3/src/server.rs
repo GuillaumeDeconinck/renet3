@@ -665,7 +665,11 @@ impl NetcodeServer {
     pub fn process_packet<'a, 's>(&'s mut self, socket_id: usize, addr: SocketAddr, buffer: &'a mut [u8]) -> ServerResult<'a, 's> {
         match self.process_packet_internal(socket_id, addr, buffer) {
             Err(e) => {
-                log::error!("Failed to process packet: {}", e);
+                match e {
+                    // Includes packets from clients that just disconnected, such as repeated disconnect packets.
+                    NetcodeError::UnavailablePrivateKey => log::debug!("Ignored packet from unknown client {addr}"),
+                    _ => log::error!("Failed to process packet: {}", e),
+                }
                 ServerResult::Error { socket_id, addr }
             }
             Ok(r) => r,
