@@ -214,6 +214,8 @@ jobs:
           cargo check --locked -p renet_alt_setup --no-default-features --features ws_tokens
           cargo check --locked -p renet_alt_setup --features ws_server_transport
           cargo check --locked -p renet_alt_setup --features ws_client_transport --target wasm32-unknown-unknown
+          # The default server feature stays on, as for users who only add client_full.
+          cargo check --locked -p renet_alt_setup --features client_full --target wasm32-unknown-unknown
           for feature in wt_server_transport ws_server_transport; do
             cargo check --locked -p renet_alt_netcode --no-default-features --features "$feature"
           done

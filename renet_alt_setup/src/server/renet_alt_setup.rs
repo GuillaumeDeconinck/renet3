@@ -84,16 +84,16 @@ fn add_native_socket(
         return Ok(None);
     }
 
-    #[cfg(not(feature = "native_transport"))]
+    #[cfg(any(not(feature = "native_transport"), target_family = "wasm"))]
     {
         Err(
-            "tried setting up renet_alt server with native clients, but native_transport feature \
-            is not enabled"
+            "tried setting up renet_alt server with native clients, which needs the native_transport feature \
+            and is not supported on WASM"
                 .to_string(),
         )
     }
 
-    #[cfg(feature = "native_transport")]
+    #[cfg(all(feature = "native_transport", not(target_family = "wasm")))]
     {
         use renet_alt_netcode::ServerSocket;
         let wildcard_addr = SocketAddr::new(config.server_ip, config.native_port);
@@ -247,40 +247,6 @@ fn add_wasm_ws_socket(
 
         Ok(Some(meta))
     }
-}
-
-//-------------------------------------------------------------------------------------------------------------------
-
-#[cfg(feature = "native_transport")]
-fn _create_native_server(
-    connection_config: ConnectionConfig,
-    mut server_config: ServerSetupConfig,
-) -> Result<(RenetServer, NetcodeServerTransport), String> {
-    // make server
-    let server = RenetServer::new(connection_config);
-
-    // prepare udp socket
-    // - finalizes the public address (wildcards should be resolved)
-    let server_socket = std::net::UdpSocket::bind(server_config.socket_addresses[0][0]).map_err(|err| {
-        format!(
-            "failed binding renet_alt server address {:?}: {err:?}",
-            server_config.socket_addresses[0][0]
-        )
-    })?;
-    let local_addr = server_socket
-        .local_addr()
-        .map_err(|err| format!("failed getting local addr for renet_alt native socket: {err:?}"))?;
-    server_config.socket_addresses = vec![vec![local_addr]];
-
-    // make transport
-    let server_transport = NetcodeServerTransport::new(
-        server_config,
-        renet_alt_netcode::NativeSocket::new(server_socket)
-            .map_err(|err| format!("failed constructing renet_alt native socket: {err:?}"))?,
-    )
-    .map_err(|err| format!("failed constructing renet_alt netcode server transport: {err:?}"))?;
-
-    Ok((server, server_transport))
 }
 
 //-------------------------------------------------------------------------------------------------------------------
