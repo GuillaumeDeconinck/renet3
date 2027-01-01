@@ -250,14 +250,14 @@ loop {
 
 #### Many clients
 
-Packets that arrive between two updates wait in the receive buffer of the UDP socket, and are lost when it is full. The default on Linux only fits about 220 small packets, so use a larger one on servers with many clients:
+Packets that arrive between two updates wait in the receive buffer of the UDP socket, and are lost when it is full. `NativeSocket` requests 1 MiB, which fits about 2000 small packets on Linux. Servers with hundreds of clients can use more:
 
 ```rust
 let socket = NativeSocket::new(socket).unwrap();
 socket.set_recv_buffer_size(4 * 1024 * 1024).unwrap();
 ```
 
-Linux limits the size to `net.core.rmem_max`, which can be raised with `sysctl -w net.core.rmem_max=4194304`.
+Linux limits the size to `net.core.rmem_max`. Its usual default only fits about 440 small packets, and it can be raised with `sysctl -w net.core.rmem_max=4194304`.
 
 ### Client
 
