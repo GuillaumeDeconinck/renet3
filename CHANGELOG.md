@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Breaking changes
+
+- Remove the `renet_alt_visualizer` crate and the chat demo. Both remain available in version 2.0.0-beta.3.
+
 ## 2.0.0-beta.3 - 01/01/27
 
 The wire format is the same as in 2.0.0-beta.2, so clients and servers can be updated separately.
