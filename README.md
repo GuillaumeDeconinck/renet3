@@ -25,6 +25,16 @@ The repository pins Rust 1.101.0, and its packages require Rust 1.101 or newer.
 The pin applies when working in this checkout; downstream projects choose their
 own toolchain and must meet the packages' minimum Rust version.
 
+## Crates
+
+| Crate | Purpose |
+|---|---|
+| [`renet_alt`](renet_alt) | Message channels, reliability and fragmentation |
+| [`renetcode_alt`](renetcode_alt) | Connections, authentication and encryption |
+| [`renet_alt_netcode`](renet_alt_netcode) | UDP, in-memory, WebSocket and WebTransport sockets |
+| [`renet_alt_setup`](renet_alt_setup) | Server and client setup helpers |
+| [`renet_alt_steam`](renet_alt_steam) | Steam transport |
+
 ## Using the fork
 
 The crates are not published on crates.io. To use the core and UDP transport
@@ -139,7 +149,7 @@ cargo doc --open --no-deps --no-default-features --features=wt_client_transport,
 
 ## Channels
 
-Renet communication is message based, and channels describe how the messages should be delivered.
+Renet Alt communication is message based, and channels describe how the messages should be delivered.
 Channels are unidirectional. `ConnectionConfig::client_channels_config` describes the channels that the clients sends to the server, and `ConnectionConfig::server_channels_config` describes the channels that the server sends to the clients.
 
 Each channel has its own configuration `ChannelConfig`:
