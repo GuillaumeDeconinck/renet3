@@ -116,6 +116,39 @@ jobs:
         working-directory: examples/echo_client_wasm
         run: cargo check --locked --target wasm32-unknown-unknown
 
+  # Fuzzes each target briefly, to find crashes that a change introduces.
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # cargo-fuzz needs nightly. Pinned so that a new nightly cannot break the job.
+      RUSTUP_TOOLCHAIN: nightly-2026-12-24
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install nightly Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: nightly-2026-12-24
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+
+      - name: Fuzz renet_alt
+        working-directory: renet_alt
+        run: cargo fuzz run process_packet -- -max_total_time=60
+
+      - name: Fuzz renetcode_alt
+        working-directory: renetcode_alt
+        run: |
+          for target in decode_packet connect_token connection; do
+            cargo fuzz run "$target" -- -max_total_time=60 -max_len=4096
+          done
+
   format:
     name: Format
     runs-on: ubuntu-latest

@@ -3,10 +3,8 @@ members = [
   "examples/echo_client_native",
   #"examples/echo_client_wasm", # requires wasm32-unknown-unknown target
   "examples/echo_server_cross",
-  "demo_chat",
   "renet_alt",
   "renet_alt_netcode",
-  "renet_alt_visualizer",
   "renet_alt_setup",
   "renet_alt_steam",
   "renetcode_alt",

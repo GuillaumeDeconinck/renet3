@@ -391,7 +391,10 @@ impl NetcodeClient {
 
         match self.state {
             ClientState::SendingConnectionRequest | ClientState::SendingConnectionResponse => {
-                let expire_seconds = self.connect_token.expire_timestamp - self.connect_token.create_timestamp;
+                let expire_seconds = self
+                    .connect_token
+                    .expire_timestamp
+                    .saturating_sub(self.connect_token.create_timestamp);
                 let connection_expired = (self.current_time - self.connect_start_time).as_secs() >= expire_seconds;
                 if connection_expired {
                     self.state = ClientState::Disconnected(DisconnectReason::ConnectTokenExpired);
@@ -446,6 +449,18 @@ mod tests {
     use crate::{NETCODE_MAX_PACKET_BYTES, crypto::generate_random_bytes};
 
     use super::*;
+
+    #[test]
+    fn connect_token_that_expires_before_its_creation() {
+        let server_addresses: Vec<SocketAddr> = vec!["127.0.0.1:8080".parse().unwrap()];
+        let mut connect_token = ConnectToken::generate(Duration::from_secs(10), 2, 3, 4, 5, 0, server_addresses, None, &[0; 32]).unwrap();
+        connect_token.create_timestamp = connect_token.expire_timestamp + 1;
+
+        let mut client = NetcodeClient::new(Duration::ZERO, ClientAuthentication::Secure { connect_token }).unwrap();
+        client.update(Duration::ZERO);
+
+        assert_eq!(client.disconnect_reason(), Some(DisconnectReason::ConnectTokenExpired));
+    }
 
     #[test]
     fn client_connection() {

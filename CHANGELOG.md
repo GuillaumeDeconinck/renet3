@@ -5,6 +5,11 @@
 ### Breaking changes
 
 - `WebServerDestination` is only available with the `wt_client_transport` or `wt_server_transport` feature of `renet_alt_netcode`, so that other builds do not depend on `url` and `hmac-sha256`.
+- Remove the `renet_alt_visualizer` crate and the chat demo. Both remain available in version 2.0.0-beta.3.
+
+### Fixes
+
+- Fix the client panicking in debug builds on a connect token that expires before its creation.
 
 ## 2.0.0-beta.3 - 01/01/27
 
