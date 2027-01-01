@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- Send disconnect packets 10 times on unreliable sockets, so the other side does not have to time out if one is lost.
 - Return an error for packets that are too short on sockets that do their own encryption.
 - Reject connection responses with the challenge of another client or connect token.
 - Fix received messages and expired message fragments using more memory than the channel limits.

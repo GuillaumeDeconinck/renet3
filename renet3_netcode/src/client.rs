@@ -4,7 +4,7 @@ use renetcode3::{ClientAuthentication, DisconnectReason, NETCODE_MAX_PACKET_BYTE
 
 use renet3::{ClientId, RenetClient};
 
-use super::{ClientSocket, NetcodeTransportError};
+use super::{ClientSocket, NetcodeTransportError, send_disconnect_packet};
 
 /// Limits how long [`NetcodeClientTransport::update`] can spend on a socket that keeps returning recoverable errors.
 const MAX_RECOVERABLE_ERRORS_PER_UPDATE: usize = 256;
@@ -81,7 +81,7 @@ impl NetcodeClientTransport {
 
         match self.netcode_client.disconnect() {
             Ok(Some((addr, packet))) => {
-                if let Err(e) = self.socket.send(addr, packet) {
+                if let Err(e) = send_disconnect_packet(self.socket.is_reliable(), || self.socket.send(addr, packet)) {
                     log::error!("Failed to send disconnect packet: {e}");
                 }
             }
@@ -138,7 +138,7 @@ impl NetcodeClientTransport {
             let disconnect_packet = self.netcode_client.disconnect()?;
             if !self.socket.is_closed() {
                 if let Some((addr, packet)) = disconnect_packet {
-                    self.socket.send(addr, packet)?;
+                    send_disconnect_packet(self.socket.is_reliable(), || self.socket.send(addr, packet))?;
                 }
                 self.socket.close();
             }

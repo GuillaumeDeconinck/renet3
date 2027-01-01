@@ -26,6 +26,7 @@ const TICK: Duration = Duration::from_millis(10);
 struct DropNext {
     socket: NativeSocket,
     armed: Arc<AtomicBool>,
+    armed_receive: Arc<AtomicBool>,
     dropped: Arc<AtomicUsize>,
 }
 
@@ -49,7 +50,12 @@ impl ClientSocket for DropNext {
         ClientSocket::preupdate(&mut self.socket)
     }
     fn try_recv(&mut self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-        ClientSocket::try_recv(&mut self.socket, buffer)
+        let received = ClientSocket::try_recv(&mut self.socket, buffer)?;
+        if self.armed_receive.swap(false, Ordering::SeqCst) {
+            self.dropped.fetch_add(1, Ordering::SeqCst);
+            return ClientSocket::try_recv(&mut self.socket, buffer);
+        }
+        Ok(received)
     }
     fn postupdate(&mut self) {
         ClientSocket::postupdate(&mut self.socket)
@@ -70,6 +76,7 @@ struct Pair {
     client: RenetClient,
     client_transport: NetcodeClientTransport,
     drop_next: Arc<AtomicBool>,
+    drop_next_received: Arc<AtomicBool>,
     dropped: Arc<AtomicUsize>,
 }
 
@@ -89,10 +96,12 @@ impl Pair {
         let data = [91; NETCODE_USER_DATA_BYTES];
         let token = ConnectToken::generate(NOW, PROTOCOL, 30, CLIENT, 5, 0, vec![addr], Some(&data), token_key).unwrap();
         let drop_next = Arc::new(AtomicBool::new(false));
+        let drop_next_received = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicUsize::new(0));
         let client_socket = DropNext {
             socket: NativeSocket::new(UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap(),
             armed: drop_next.clone(),
+            armed_receive: drop_next_received.clone(),
             dropped: dropped.clone(),
         };
         let client_transport =
@@ -103,6 +112,7 @@ impl Pair {
             client: RenetClient::new(ConnectionConfig::test(), false),
             client_transport,
             drop_next,
+            drop_next_received,
             dropped,
         }
     }
@@ -247,4 +257,54 @@ fn client_times_out_after_server_socket_closes() {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("client did not time out");
+}
+
+fn connected_pair() -> Pair {
+    let mut pair = Pair::new(&KEY);
+    for _ in 0..200 {
+        pair.tick();
+        if pair.client_transport.is_connected() && pair.server.is_connected(CLIENT) {
+            // Receive the packets that are still on their way.
+            pair.tick();
+            pair.client_transport.update(TICK, &mut pair.client).unwrap();
+            return pair;
+        }
+    }
+    panic!("client did not connect");
+}
+
+/// Otherwise the server would keep the client until it times out.
+#[test]
+fn server_notices_disconnect_if_a_packet_is_lost() {
+    let mut pair = connected_pair();
+
+    pair.drop_next.store(true, Ordering::SeqCst);
+    pair.client_transport.disconnect();
+    assert_eq!(pair.dropped.load(Ordering::SeqCst), 1);
+
+    // Less than the timeout of 5 seconds
+    for _ in 0..20 {
+        pair.server_transport.update(TICK, &mut pair.server).unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!pair.server.is_connected(CLIENT));
+}
+
+#[test]
+fn client_notices_disconnect_if_a_packet_is_lost() {
+    let mut pair = connected_pair();
+
+    pair.drop_next_received.store(true, Ordering::SeqCst);
+    pair.server_transport.disconnect_all(&mut pair.server);
+
+    // Less than the timeout of 5 seconds
+    for _ in 0..20 {
+        let _ = pair.client_transport.update(TICK, &mut pair.client);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(pair.dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        pair.client_transport.disconnect_reason(),
+        Some(NetcodeDisconnectReason::DisconnectedByServer)
+    );
 }
