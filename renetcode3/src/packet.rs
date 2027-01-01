@@ -333,6 +333,10 @@ impl<'a> Packet<'a> {
                 return Err(NetcodeError::DuplicatedSequence);
             }
 
+            if buffer.len() < read_pos + NETCODE_MAC_BYTES {
+                return Err(NetcodeError::PacketTooSmall);
+            }
+
             match encrypted {
                 true => dencrypted_in_place(&mut buffer[read_pos..], sequence, private_key, aad.as_slice())?,
                 false => decode_and_check_buffer(&buffer[read_pos..], protocol_id).map_err(|()| NetcodeError::CryptoError)?,
@@ -344,9 +348,6 @@ impl<'a> Packet<'a> {
                 replay_protection.advance_sequence(sequence);
             }
 
-            if buffer.len() < NETCODE_MAC_BYTES {
-                return Err(NetcodeError::PacketTooSmall);
-            }
             let packet = Packet::read(
                 packet_type,
                 &buffer[read_pos..buffer.len() - NETCODE_MAC_BYTES],

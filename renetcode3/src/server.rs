@@ -799,6 +799,13 @@ impl NetcodeServer {
                     token_sequence,
                 } => {
                     let challenge_token = ChallengeToken::decode(token_data, token_sequence, &self.challenge_key)?;
+                    if challenge_token.client_id != pending.client_id || challenge_token.user_data != pending.user_data {
+                        log::debug!(
+                            "Ignored connection response for Client {}, its challenge was sent to another connection.",
+                            pending.client_id
+                        );
+                        return Ok(ServerResult::None);
+                    }
                     let mut pending = self.pending_clients.remove(&(socket_id, addr)).unwrap();
                     if find_client_slot_by_id(&self.clients, challenge_token.client_id).is_some() {
                         log::debug!(
@@ -831,7 +838,6 @@ impl NetcodeServer {
                         }
                         Some(client_index) => {
                             pending.state = ConnectionState::Connected;
-                            pending.user_data = challenge_token.user_data;
                             pending.last_packet_send_time = self.current_time;
 
                             let packet = Packet::KeepAlive {
@@ -1629,6 +1635,26 @@ mod tests {
 
         assert!(!respond_with_challenge_of(&mut server, &mut donor, donor_addr, addr));
         assert!(!server.is_client_connected(302));
+    }
+
+    /// Connect tokens of the same client can have different user data.
+    #[test]
+    fn rejects_response_with_challenge_of_another_connect_token() {
+        let mut server = new_server(3);
+        let donor_addr = "127.0.0.1:3001".parse().unwrap();
+        let addr = "127.0.0.1:3002".parse().unwrap();
+        let mut donor = pending_test_client(&mut server, 303, donor_addr);
+        let mut client = pending_test_client(&mut server, 303, addr);
+
+        assert!(!respond_with_challenge_of(&mut server, &mut donor, donor_addr, addr));
+
+        // The client can still connect with its own challenge.
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        assert!(matches!(
+            server.process_packet(0, addr, response),
+            ServerResult::ClientConnected { client_id: 303, .. }
+        ));
     }
 
     #[test]
