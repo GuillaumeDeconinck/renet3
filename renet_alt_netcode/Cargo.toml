@@ -25,7 +25,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 default = ["native_transport"]
 
 # Enable serialization
-serde = ["dep:serde", "serde/serde_derive", "url/serde"]
+serde = ["dep:serde", "serde/serde_derive", "url?/serde"]
 
 # Encrypt and decrypt packets with `ring`, which is faster but needs a C compiler. Has no effect on WASM.
 ring = ["renetcode_alt/ring"]
@@ -38,6 +38,8 @@ memory_transport = ["dep:crossbeam"]
 
 # Enable the WebTransport server transport
 wt_server_transport = [
+  "dep:url",
+  "dep:hmac-sha256",
   "dep:crossbeam",
   "dep:anyhow",
   "dep:wtransport",
@@ -59,6 +61,8 @@ wt_server_transport = [
 
 # Enable the WebTransport client transport (WASM only)
 wt_client_transport = [
+  "dep:url",
+  "dep:hmac-sha256",
   "dep:getrandom",
   "dep:async-channel",
   "dep:fragile",
@@ -73,6 +77,7 @@ wt_client_transport = [
 
 # Enable the WebSocket server transport
 ws_server_transport = [
+  "dep:url",
   "dep:anyhow",
   "dep:crossbeam",
   "dep:tungstenite",
@@ -91,6 +96,7 @@ ws-native-tls = ["dep:tokio-native-tls"]
 
 # Enable the WebSocket client transport (WASM only)
 ws_client_transport = [
+  "dep:url",
   "dep:getrandom",
   "dep:anyhow",
   "dep:async-channel",
@@ -99,7 +105,6 @@ ws_client_transport = [
   "dep:futures",
   "dep:js-sys",
   "dep:web-sys",
-  "dep:serde_json",
   "dep:futures-util",
   "dep:futures-channel",
   "dep:urlencoding",
@@ -108,11 +113,10 @@ ws_client_transport = [
 [dependencies]
 bytes = "1.1"
 log = "0.4"
-octets = "0.3"
 renetcode_alt = { path = "../renetcode_alt", version = "2.0.0-beta.3" }
 renet_alt = { path = "../renet_alt", version = "2.0.0-beta.3" }
-hmac-sha256 = { version = "1.1" }
-url = { version = "2.4" }
+hmac-sha256 = { version = "1.1", optional = true }
+url = { version = "2.4", optional = true }
 serde = { version = "1.0", optional = true, features = ["derive"] }
 
 # In-memory transport socket
@@ -124,7 +128,6 @@ getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
 
 # WebTransport shared
 futures = { version = "0.3", optional = true }
-serde_json = { version = "1.0", optional = true }
 urlencoding = { version = "2.1", optional = true }
 
 # WebTransport server
