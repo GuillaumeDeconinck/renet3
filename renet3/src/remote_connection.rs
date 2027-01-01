@@ -1656,4 +1656,22 @@ mod tests {
             );
         }
     }
+
+    /// Packets that arrive late add a range between the existing ones, which must not exceed the limit either. Otherwise
+    /// serializing the acks fails, and the connection is closed.
+    #[test]
+    fn late_packet_does_not_exceed_ack_range_limit() {
+        let mut connection = RenetClient::new(ConnectionConfig::test(), false);
+        connection.set_connected();
+        for i in 1..=MAX_ACK_RANGES {
+            connection.add_pending_ack(i * 10);
+        }
+        assert_eq!(connection.pending_acks.len() as u64, MAX_ACK_RANGES);
+
+        connection.add_pending_ack(15);
+
+        assert!(!connection.get_packets_to_send().is_empty());
+        assert_eq!(connection.disconnect_reason(), None);
+        assert!(connection.pending_acks.len() as u64 <= MAX_ACK_RANGES);
+    }
 }

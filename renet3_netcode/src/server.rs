@@ -442,6 +442,36 @@ mod receive_budget_tests {
         transport.update(Duration::from_millis(16), &mut server).unwrap();
         assert_eq!(packets_returned.load(Ordering::Relaxed), 300);
     }
+
+    /// A full server must be able to receive at least one packet from each client per update, otherwise packets accumulate
+    /// in the socket until they are dropped.
+    #[test]
+    fn default_receive_limit_fits_a_packet_from_each_client() {
+        const MAX_CLIENTS: usize = 400;
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let packets_returned = Arc::new(AtomicUsize::new(0));
+        let socket = PacketBatchSocket {
+            packets_remaining: MAX_CLIENTS,
+            packets_returned: Arc::clone(&packets_returned),
+            addr,
+        };
+        let mut transport = NetcodeServerTransport::new(
+            ServerSetupConfig {
+                current_time: Duration::ZERO,
+                max_token_lifetime: 30,
+                max_clients: MAX_CLIENTS,
+                protocol_id: 7,
+                socket_addresses: vec![vec![addr]],
+                authentication: ServerAuthentication::Unsecure,
+            },
+            socket,
+        )
+        .unwrap();
+        let mut server = RenetServer::new(renet3::ConnectionConfig::test());
+
+        transport.update(Duration::ZERO, &mut server).unwrap();
+        assert_eq!(packets_returned.load(Ordering::Relaxed), MAX_CLIENTS);
+    }
 }
 
 #[cfg(test)]

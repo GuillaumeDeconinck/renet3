@@ -1597,4 +1597,56 @@ mod tests {
             AddTokenResult::HasEntryOtherAddr
         );
     }
+
+    /// Sends the challenge that `donor` received as the response of the client pending at `addr`.
+    ///
+    /// Returns whether the server accepted the connection.
+    fn respond_with_challenge_of(server: &mut NetcodeServer, donor: &mut NetcodeClient, donor_addr: SocketAddr, addr: SocketAddr) -> bool {
+        donor.update(Duration::ZERO);
+        let (response, _) = donor.generate_ping().unwrap();
+        let donor_key = server.pending_clients[&(0, donor_addr)].receive_key;
+        let (sequence, packet) = Packet::decode(response, TEST_PROTOCOL_ID, Some(&donor_key), None, true).unwrap();
+        assert!(matches!(packet, Packet::Response { .. }));
+
+        // A client knows its own keys, so it can encrypt any packet for its own connection.
+        let key = server.pending_clients[&(0, addr)].receive_key;
+        let mut buffer = [0; NETCODE_MAX_PACKET_BYTES];
+        let len = packet.encode(&mut buffer, TEST_PROTOCOL_ID, Some((sequence, &key)), true).unwrap();
+        matches!(
+            server.process_packet(0, addr, &mut buffer[..len]),
+            ServerResult::ClientConnected { .. }
+        )
+    }
+
+    /// The challenge contains the user data, so the client would get the user data of another connect token.
+    #[test]
+    fn rejects_response_with_challenge_of_another_client() {
+        let mut server = new_server(3);
+        let donor_addr = "127.0.0.1:3001".parse().unwrap();
+        let addr = "127.0.0.1:3002".parse().unwrap();
+        let mut donor = pending_test_client(&mut server, 301, donor_addr);
+        let _client = pending_test_client(&mut server, 302, addr);
+
+        assert!(!respond_with_challenge_of(&mut server, &mut donor, donor_addr, addr));
+        assert!(!server.is_client_connected(302));
+    }
+
+    #[test]
+    fn challenge_of_another_client_does_not_connect_a_client_id_twice() {
+        let mut server = new_server(3);
+        let addrs: [SocketAddr; 3] = [3001, 3002, 3003].map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+        let mut donor = pending_test_client(&mut server, 401, addrs[0]);
+        let mut client = pending_test_client(&mut server, 402, addrs[1]);
+        let _same_id = pending_test_client(&mut server, 402, addrs[2]);
+
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        assert!(matches!(
+            server.process_packet(0, addrs[1], response),
+            ServerResult::ClientConnected { client_id: 402, .. }
+        ));
+
+        respond_with_challenge_of(&mut server, &mut donor, addrs[0], addrs[2]);
+        assert_eq!(server.clients_id(), vec![402]);
+    }
 }

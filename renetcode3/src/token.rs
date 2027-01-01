@@ -432,4 +432,25 @@ mod tests {
         assert_eq!(token.client_to_server_key, private.client_to_server_key);
         assert_eq!(token.server_to_client_key, private.server_to_client_key);
     }
+
+    fn token_without_server_addresses() -> ConnectToken {
+        let address = "127.0.0.1:8080".parse().unwrap();
+        let mut token = ConnectToken::generate(Duration::ZERO, 2, 3, 4, 5, 0, vec![address], None, &[1; NETCODE_KEY_BYTES]).unwrap();
+        token.server_addresses = [None; 32];
+        token
+    }
+
+    #[test]
+    fn read_rejects_token_without_server_addresses() {
+        let mut buffer = vec![];
+        token_without_server_addresses().write(&mut buffer).unwrap();
+        assert!(ConnectToken::read(&mut buffer.as_slice()).is_err());
+    }
+
+    #[test]
+    fn client_returns_error_for_token_without_server_addresses() {
+        let connect_token = token_without_server_addresses();
+        let authentication = crate::ClientAuthentication::Secure { connect_token };
+        assert!(crate::NetcodeClient::new(Duration::ZERO, authentication).is_err());
+    }
 }
