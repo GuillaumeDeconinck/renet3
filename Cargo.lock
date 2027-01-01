@@ -1245,11 +1245,9 @@ name = "echo_client_native"
 version = "0.1.0"
 dependencies = [
  "env_logger",
- "futures",
  "log",
  "renet_alt",
  "renet_alt_netcode",
- "renetcode_alt",
  "reqwest",
  "tokio",
 ]
@@ -4161,7 +4159,6 @@ dependencies = [
  "http",
  "js-sys",
  "log",
- "octets",
  "quinn",
  "rcgen",
  "renet_alt",
@@ -4170,7 +4167,6 @@ dependencies = [
  "rustls-pki-types",
  "send_wrapper",
  "serde",
- "serde_json",
  "socket2",
  "time",
  "tokio",

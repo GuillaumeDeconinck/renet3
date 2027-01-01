@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Breaking changes
+
+- `WebServerDestination` is only available with the `wt_client_transport` or `wt_server_transport` feature of `renet_alt_netcode`, so that other builds do not depend on `url` and `hmac-sha256`.
+
 ## 2.0.0-beta.3 - 01/01/27
 
 The wire format is the same as in 2.0.0-beta.2, so clients and servers can be updated separately.

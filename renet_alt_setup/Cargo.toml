@@ -17,7 +17,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 log = { version = "0.4" }
 serde = { version = "1.0" }
 serde_with = { version = "3.25" }
-url = { version = "2.4" }
+url = { version = "2.4", features = ["serde"] }
 
 renet_alt = { path = "../renet_alt", version = "2.0.0-beta.3", default-features = false }
 renet_alt_netcode = { path = "../renet_alt_netcode", version = "2.0.0-beta.3", optional = true, default-features = false, features = [
