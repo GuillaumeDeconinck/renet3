@@ -5,8 +5,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use renet3::{ConnectionConfig, DefaultChannel, RenetClient};
-use renet3_netcode::{ClientAuthentication, ClientSocket, NativeSocket, NetcodeClientTransport};
+use renet_alt::{ConnectionConfig, DefaultChannel, RenetClient};
+use renet_alt_netcode::{ClientAuthentication, ClientSocket, NativeSocket, NetcodeClientTransport};
 
 fn main() {
     env_logger::builder().filter_level(log::LevelFilter::Info).init();

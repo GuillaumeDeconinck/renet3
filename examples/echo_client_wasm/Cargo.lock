@@ -204,9 +204,9 @@ dependencies = [
  "console_log",
  "getrandom",
  "log",
- "renet3",
- "renet3_netcode",
- "renetcode3",
+ "renet_alt",
+ "renet_alt_netcode",
+ "renetcode_alt",
  "reqwest",
  "tracing",
  "tracing-wasm",
@@ -764,8 +764,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "renet3"
-version = "2.0.0-beta.2"
+name = "renet_alt"
+version = "2.0.0-beta.3"
 dependencies = [
  "bytes",
  "log",
@@ -773,8 +773,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "renet3_netcode"
-version = "2.0.0-beta.2"
+name = "renet_alt_netcode"
+version = "2.0.0-beta.3"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -788,8 +788,8 @@ dependencies = [
  "js-sys",
  "log",
  "octets",
- "renet3",
- "renetcode3",
+ "renet_alt",
+ "renetcode_alt",
  "send_wrapper",
  "serde",
  "serde_json",
@@ -801,8 +801,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "renetcode3"
-version = "2.0.0-beta.2"
+name = "renetcode_alt"
+version = "2.0.0-beta.3"
 dependencies = [
  "chacha20",
  "chacha20poly1305",

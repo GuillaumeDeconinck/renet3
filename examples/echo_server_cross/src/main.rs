@@ -5,12 +5,12 @@ use std::{
 use warp::Filter;
 
 use log::{debug, info, trace};
-use renet3::{ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
-use renet3_netcode::{
+use renet_alt::{ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
+use renet_alt_netcode::{
     BoxedSocket, NativeSocket, NetcodeServerTransport, ServerCertHash, ServerSetupConfig, ServerSocket, WebServerDestination,
     WebSocketServer, WebSocketServerConfig, WebTransportServer, WebTransportServerConfig,
 };
-use renetcode3::ServerAuthentication;
+use renetcode_alt::ServerAuthentication;
 
 struct ClientConnectionInfo {
     native_addr: String,

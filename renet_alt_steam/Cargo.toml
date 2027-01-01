@@ -1,0 +1,22 @@
+[package]
+name = "renet_alt_steam"
+version = "2.0.0-beta.3"
+keywords = ["gamedev", "networking", "transport"]
+description = "steam transport for the renet_alt crate"
+repository = "https://github.com/GuillaumeDeconinck/renet_alt"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+edition = "2024"
+rust-version = "1.101"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
+
+[dependencies]
+renet_alt = { path = "../renet_alt", version = "2.0.0-beta.3" }
+steamworks = "0.13"
+log = "0.4.19"
+
+[dev-dependencies]
+env_logger = "0.11"
