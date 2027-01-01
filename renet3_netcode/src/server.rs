@@ -47,12 +47,16 @@ pub struct NetcodeServerTransport {
     sockets: Vec<Box<dyn ServerSocket>>,
     netcode_server: NetcodeServer,
     buffer: [u8; NETCODE_MAX_PACKET_BYTES],
-    max_packets_per_update: usize,
+    /// `None` if the limit depends on the maximum number of clients.
+    max_packets_per_update: Option<usize>,
 }
 
 impl NetcodeServerTransport {
-    /// Default for [`Self::set_max_packets_per_update`].
+    /// Lowest default for [`Self::set_max_packets_per_update`].
     pub const DEFAULT_MAX_PACKETS_PER_UPDATE: usize = 256;
+
+    /// The default limit also allows this many packets for each of the [`Self::max_clients`].
+    pub const DEFAULT_MAX_PACKETS_PER_CLIENT: usize = 4;
 
     /// Makes a new server transport that uses `netcode` for managing connections and data flow.
     pub fn new(server_config: ServerSetupConfig, socket: impl ServerSocket) -> Result<Self, std::io::Error> {
@@ -100,7 +104,7 @@ impl NetcodeServerTransport {
             sockets,
             netcode_server: NetcodeServer::new(server_config),
             buffer: [0; NETCODE_MAX_PACKET_BYTES],
-            max_packets_per_update: Self::DEFAULT_MAX_PACKETS_PER_UPDATE,
+            max_packets_per_update: None,
         })
     }
 
@@ -134,14 +138,18 @@ impl NetcodeServerTransport {
     /// Returns the maximum number of packets received from each socket per [`Self::update`].
     pub fn max_packets_per_update(&self) -> usize {
         self.max_packets_per_update
+            .unwrap_or_else(|| (self.max_clients() * Self::DEFAULT_MAX_PACKETS_PER_CLIENT).max(Self::DEFAULT_MAX_PACKETS_PER_UPDATE))
     }
 
     /// Sets the maximum number of packets received from each socket per [`Self::update`].
     ///
     /// The limit is shared by all clients of a socket. Remaining packets are left in the socket for the next update, so
-    /// raise this if the server has many clients or a low tick rate. Values below 1 are treated as 1.
+    /// raise this if clients send many packets or the server has a low tick rate. Values below 1 are treated as 1.
+    ///
+    /// By default the limit is [`Self::DEFAULT_MAX_PACKETS_PER_CLIENT`] for each of the [`Self::max_clients`], and at least
+    /// [`Self::DEFAULT_MAX_PACKETS_PER_UPDATE`]. A limit set here does not change with the number of clients.
     pub fn set_max_packets_per_update(&mut self, max_packets: usize) {
-        self.max_packets_per_update = max_packets.max(1);
+        self.max_packets_per_update = Some(max_packets.max(1));
     }
 
     /// Returns current number of clients connected.
@@ -185,7 +193,7 @@ impl NetcodeServerTransport {
         for socket_id in 0..self.sockets.len() {
             self.sockets[socket_id].preupdate();
 
-            for _ in 0..self.max_packets_per_update {
+            for _ in 0..self.max_packets_per_update() {
                 match self.sockets[socket_id].try_recv(&mut self.buffer) {
                     Ok((len, addr)) => {
                         let server_result = self.netcode_server.process_packet(socket_id, addr, &mut self.buffer[..len]);
@@ -471,6 +479,14 @@ mod receive_budget_tests {
 
         transport.update(Duration::ZERO, &mut server).unwrap();
         assert_eq!(packets_returned.load(Ordering::Relaxed), MAX_CLIENTS);
+
+        // The default follows the client limit, until a limit is set.
+        assert_eq!(transport.max_packets_per_update(), 1600);
+        transport.set_max_clients(10);
+        assert_eq!(transport.max_packets_per_update(), 256);
+        transport.set_max_packets_per_update(50);
+        transport.set_max_clients(400);
+        assert_eq!(transport.max_packets_per_update(), 50);
     }
 }
 
