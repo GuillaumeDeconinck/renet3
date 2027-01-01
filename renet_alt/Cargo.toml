@@ -1,6 +1,6 @@
 [package]
 name = "renet_alt"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 authors = ["koe <ukoe@protonmail.com>"]
 description = "Server/Client network protocol library for multiplayer games, forked from renet"
 edition = "2024"
