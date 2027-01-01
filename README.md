@@ -149,7 +149,8 @@ let send_type = SendType::Unreliable {
 };
 // Guarantee of message delivery and order
 let send_type = SendType::ReliableOrdered {
-    // If a message is lost, it will be resent after this duration
+    // If a message is lost, it is resent after about a round trip, and then less often, up to this duration.
+    // Also used until the round trip time is measured.
     resend_time: Duration::from_millis(300)
 };
 

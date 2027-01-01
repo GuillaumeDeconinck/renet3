@@ -12,11 +12,45 @@ use crate::{
     packet::{Packet, SLICE_SIZE, Slice},
 };
 
+#[derive(Debug, Clone, Copy)]
+struct LastSend {
+    time: Duration,
+    num_resends: u8,
+}
+
+/// Delays before messages are resent, which double with each resend.
+#[derive(Debug, Clone, Copy)]
+struct ResendDelay {
+    first: Duration,
+    max: Duration,
+}
+
+impl ResendDelay {
+    /// Updates `last_send` and returns `true` if it is time to send.
+    fn try_send(&self, last_send: &mut Option<LastSend>, current_time: Duration) -> bool {
+        let num_resends = match last_send {
+            None => 0,
+            Some(last_send) => {
+                let delay = self.first.saturating_mul(1 << last_send.num_resends.min(16)).min(self.max);
+                if current_time - last_send.time < delay {
+                    return false;
+                }
+                last_send.num_resends.saturating_add(1)
+            }
+        };
+        *last_send = Some(LastSend {
+            time: current_time,
+            num_resends,
+        });
+        true
+    }
+}
+
 #[derive(Debug)]
 enum UnackedMessage {
     Small {
         message: Bytes,
-        last_sent: Option<Duration>,
+        last_sent: Option<LastSend>,
     },
     Sliced {
         message: Bytes,
@@ -24,7 +58,7 @@ enum UnackedMessage {
         num_acked_slices: usize,
         next_slice_to_send: usize,
         acked: Vec<bool>,
-        last_sent: Vec<Option<Duration>>,
+        last_sent: Vec<Option<LastSend>>,
     },
 }
 
@@ -34,6 +68,8 @@ pub struct SendChannelReliable {
     unacked_messages: BTreeMap<u64, UnackedMessage>,
     next_reliable_message_id: u64,
     resend_time: Duration,
+    /// Estimated time until messages are acked, if known.
+    ack_delay: Option<Duration>,
     max_memory_usage_bytes: usize,
     memory_usage_bytes: usize,
     // ----- Scratch space -----
@@ -88,6 +124,7 @@ impl SendChannelReliable {
             unacked_messages: BTreeMap::new(),
             next_reliable_message_id: 0,
             resend_time,
+            ack_delay: None,
             max_memory_usage_bytes,
             memory_usage_bytes: 0,
             packets_to_send: Vec::new(),
@@ -101,6 +138,18 @@ impl SendChannelReliable {
 
     pub fn can_send_message(&self, size_bytes: usize) -> bool {
         size_bytes + self.memory_usage_bytes <= self.max_memory_usage_bytes
+    }
+
+    pub fn set_ack_delay(&mut self, ack_delay: Option<Duration>) {
+        self.ack_delay = ack_delay;
+    }
+
+    fn resend_delay(&self) -> ResendDelay {
+        let first = self.ack_delay.unwrap_or(self.resend_time);
+        ResendDelay {
+            first,
+            max: first.max(self.resend_time),
+        }
     }
 
     pub fn get_packets_to_send(&mut self, packet_sequence: &mut u64, available_bytes: &mut u64, current_time: Duration) -> &[Packet] {
@@ -119,6 +168,7 @@ impl SendChannelReliable {
 
         let mut small_messages = self.small_messages_cache.pop().unwrap_or_default();
         let mut small_messages_bytes = 0;
+        let resend_delay = self.resend_delay();
 
         'messages: for (&message_id, unacked_message) in self.unacked_messages.iter_mut() {
             match unacked_message {
@@ -128,9 +178,7 @@ impl SendChannelReliable {
                         continue;
                     }
 
-                    if let Some(last_sent) = last_sent
-                        && current_time - *last_sent < self.resend_time
-                    {
+                    if !resend_delay.try_send(last_sent, current_time) {
                         continue;
                     }
 
@@ -150,7 +198,6 @@ impl SendChannelReliable {
 
                     small_messages_bytes += serialized_size;
                     small_messages.push((message_id, message.clone()));
-                    *last_sent = Some(current_time);
 
                     continue;
                 }
@@ -174,9 +221,7 @@ impl SendChannelReliable {
                             continue;
                         }
 
-                        if let Some(last_sent) = last_sent[i]
-                            && current_time - last_sent < self.resend_time
-                        {
+                        if !resend_delay.try_send(&mut last_sent[i], current_time) {
                             continue;
                         }
 
@@ -200,7 +245,6 @@ impl SendChannelReliable {
                         });
 
                         *packet_sequence += 1;
-                        last_sent[i] = Some(current_time);
                         *next_slice_to_send = i + 1 % *num_slices;
                     }
                 }

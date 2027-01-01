@@ -9,6 +9,7 @@
 
 ### Behavior changes
 
+- Reliable messages are resent when their ack is late for the measured round trip time, instead of after a fixed `resend_time`. It is now the delay until the round trip time is measured, and limits how much the delay grows with each resend.
 - `NativeSocket::new` raises the receive buffer of the socket to 1 MiB, if the system allows it and it is not larger already.
 - `NetcodeServerTransport` receives up to 4 packets per update for each of its `max_clients` by default, and at least 256. A limit set with `set_max_packets_per_update` is not changed.
 - Channels limit the number of received messages that they hold, to one per 64 bytes of `max_memory_usage_bytes` and at least 16384. As with the memory limit, unreliable channels drop new messages and reliable channels disconnect.
