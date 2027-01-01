@@ -29,8 +29,8 @@ from this repository, add them to your game's `Cargo.toml`, with the same tag
 for both:
 
 ```toml
-renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.1" }
-renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.1" }
+renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.2" }
+renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.2" }
 ```
 
 Use the same tag for your clients, servers and any service that issues connect

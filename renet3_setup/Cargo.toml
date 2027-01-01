@@ -1,6 +1,6 @@
 [package]
 name = "renet3_setup"
-version = "2.0.0-beta.1"
+version = "2.0.0-beta.2"
 authors = ["koe <ukoe@protonmail.com>"]
 edition = "2024"
 rust-version = "1.101"
@@ -19,8 +19,8 @@ serde = { version = "1.0" }
 serde_with = { version = "3.25" }
 url = { version = "2.4" }
 
-renet3 = { path = "../renet3", version = "2.0.0-beta.1", default-features = false }
-renet3_netcode = { path = "../renet3_netcode", version = "2.0.0-beta.1", optional = true, default-features = false, features = [
+renet3 = { path = "../renet3", version = "2.0.0-beta.2", default-features = false }
+renet3_netcode = { path = "../renet3_netcode", version = "2.0.0-beta.2", optional = true, default-features = false, features = [
   "serde",
 ] }
 
