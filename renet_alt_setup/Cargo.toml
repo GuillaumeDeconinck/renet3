@@ -83,7 +83,11 @@ ws_server_transport = [
   "dep:enfync",
   "enfync/builtin",
 ]
-ws_client_transport = ["netcode", "ws_tokens", "renet_alt_netcode/ws_client_transport"]
+ws_client_transport = [
+  "netcode",
+  "ws_tokens",
+  "renet_alt_netcode/ws_client_transport",
+]
 
 # Enables extracting websocket certs from file using native-tls. See GameServerSetupConfig.
 ws-native-tls = ["renet_alt_netcode/ws-native-tls", "dep:tokio-native-tls"]
