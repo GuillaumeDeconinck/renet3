@@ -42,8 +42,8 @@ from this repository, add them to your game's `Cargo.toml`, with the same tag
 for both:
 
 ```toml
-renet_alt = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.3" }
-renet_alt_netcode = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.3" }
+renet_alt = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.4" }
+renet_alt_netcode = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.4" }
 ```
 
 Use the same tag for your clients, servers and any service that issues connect
