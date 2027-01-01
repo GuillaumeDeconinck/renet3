@@ -4171,6 +4171,7 @@ dependencies = [
  "send_wrapper",
  "serde",
  "serde_json",
+ "socket2",
  "time",
  "tokio",
  "tokio-native-tls",
