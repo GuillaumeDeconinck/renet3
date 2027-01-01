@@ -260,6 +260,10 @@ socket.set_recv_buffer_size(4 * 1024 * 1024).unwrap();
 
 Linux limits the size to `net.core.rmem_max`. Its usual default only fits about 440 small packets, and it can be raised with `sysctl -w net.core.rmem_max=4194304`.
 
+Encryption takes a large part of the time to send packets. Dedicated servers can enable the `ring` feature of `renet3_netcode` or `renet3_setup` to make it faster. It needs a C compiler to build.
+
+Clients and games hosted by a player have few connections, so they don't need the feature. Packets are the same with and without it. Build the server and the client with separate `cargo build -p` commands, since Cargo can otherwise enable the feature for both.
+
 ### Client
 
 ```rust

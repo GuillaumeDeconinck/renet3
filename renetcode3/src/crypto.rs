@@ -1,8 +1,62 @@
 use chacha20::{R20, hchacha};
 use chacha20poly1305::aead::AeadInOut;
-use chacha20poly1305::{ChaCha20Poly1305, Error as CryptoError, Key, KeyInit, Nonce, Tag, XChaCha20Poly1305, XNonce};
+use chacha20poly1305::{Error as CryptoError, Key, KeyInit, Tag, XChaCha20Poly1305, XNonce};
 
 use crate::{ENCODED_PACKET_TAG_BYTES, NETCODE_CLIENT_SALT_BYTES, NETCODE_KEY_BYTES, NETCODE_MAC_BYTES, NETCODE_SERVER_NONCE_BYTES};
+
+#[cfg(all(feature = "ring", not(target_family = "wasm")))]
+use with_ring as packet_cipher;
+#[cfg(not(all(feature = "ring", not(target_family = "wasm"))))]
+use with_rust_crypto as packet_cipher;
+
+/// ChaCha20-Poly1305 with the `chacha20poly1305` crate.
+#[cfg(any(test, not(all(feature = "ring", not(target_family = "wasm")))))]
+mod with_rust_crypto {
+    use super::{CryptoError, NETCODE_MAC_BYTES};
+    use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Tag, aead::AeadInOut};
+
+    pub fn encrypt(data: &mut [u8], nonce: [u8; 12], key: &[u8; 32], aad: &[u8]) -> Result<[u8; NETCODE_MAC_BYTES], CryptoError> {
+        let cipher = ChaCha20Poly1305::new(key.into());
+        Ok(cipher.encrypt_inout_detached(&nonce.into(), aad, data.into())?.into())
+    }
+
+    pub fn decrypt(data: &mut [u8], tag: [u8; NETCODE_MAC_BYTES], nonce: [u8; 12], key: &[u8; 32], aad: &[u8]) -> Result<(), CryptoError> {
+        let cipher = ChaCha20Poly1305::new(key.into());
+        cipher.decrypt_inout_detached(&nonce.into(), aad, data.into(), &Tag::from(tag))
+    }
+}
+
+/// ChaCha20-Poly1305 with the `ring` crate.
+#[cfg(all(feature = "ring", not(target_family = "wasm")))]
+mod with_ring {
+    use super::{CryptoError, NETCODE_MAC_BYTES};
+    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, Tag, UnboundKey};
+
+    fn cipher(key: &[u8; 32]) -> Result<LessSafeKey, CryptoError> {
+        let key = UnboundKey::new(&CHACHA20_POLY1305, key).map_err(|_| CryptoError)?;
+        Ok(LessSafeKey::new(key))
+    }
+
+    pub fn encrypt(data: &mut [u8], nonce: [u8; 12], key: &[u8; 32], aad: &[u8]) -> Result<[u8; NETCODE_MAC_BYTES], CryptoError> {
+        let tag = cipher(key)?
+            .seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), data)
+            .map_err(|_| CryptoError)?;
+        tag.as_ref().try_into().map_err(|_| CryptoError)
+    }
+
+    pub fn decrypt(data: &mut [u8], tag: [u8; NETCODE_MAC_BYTES], nonce: [u8; 12], key: &[u8; 32], aad: &[u8]) -> Result<(), CryptoError> {
+        cipher(key)?
+            .open_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), Tag::from(tag), data, 0..)
+            .map(|_| ())
+            .map_err(|_| CryptoError)
+    }
+}
+
+fn packet_nonce(sequence: u64) -> [u8; 12] {
+    let mut nonce = [0; 12];
+    nonce[4..12].copy_from_slice(&sequence.to_le_bytes());
+    nonce
+}
 
 pub fn decode_and_check_buffer(buffer: &[u8], protocol_id: u64) -> Result<(), ()> {
     if buffer.len() < ENCODED_PACKET_TAG_BYTES {
@@ -18,20 +72,17 @@ pub fn decode_and_check_buffer(buffer: &[u8], protocol_id: u64) -> Result<(), ()
     Ok(())
 }
 
+/// Decrypts a buffer that ends with its tag.
+///
+/// The content of the buffer is unspecified after an error.
 pub fn dencrypted_in_place(buffer: &mut [u8], sequence: u64, private_key: &[u8; 32], aad: &[u8]) -> Result<(), CryptoError> {
     if buffer.len() < NETCODE_MAC_BYTES {
         return Err(CryptoError);
     }
-    let mut nonce = [0; 12];
-    nonce[4..12].copy_from_slice(&sequence.to_le_bytes());
-    let nonce = Nonce::from(nonce);
     let (buffer, tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
-    let tag = Tag::try_from(&*tag).map_err(|_| CryptoError)?;
+    let tag = (&*tag).try_into().map_err(|_| CryptoError)?;
 
-    let key = <&Key>::from(private_key);
-    let cipher = ChaCha20Poly1305::new(key);
-
-    cipher.decrypt_inout_detached(&nonce, aad, buffer.into(), &tag)
+    packet_cipher::decrypt(buffer, tag, packet_nonce(sequence), private_key, aad)
 }
 
 pub fn dencrypted_in_place_xnonce(buffer: &mut [u8], xnonce: &[u8; 24], private_key: &[u8; 32], aad: &[u8]) -> Result<(), CryptoError> {
@@ -61,14 +112,9 @@ pub fn encrypt_in_place(buffer: &mut [u8], sequence: u64, key: &[u8; 32], aad: &
     if buffer.len() < NETCODE_MAC_BYTES {
         return Err(CryptoError);
     }
-    let mut nonce = [0; 12];
-    nonce[4..12].copy_from_slice(&sequence.to_le_bytes());
-    let nonce = Nonce::from(nonce);
     let (buffer, buffer_tag) = buffer.split_at_mut(buffer.len() - NETCODE_MAC_BYTES);
 
-    let key = <&Key>::from(key);
-    let cipher = ChaCha20Poly1305::new(key);
-    let tag = cipher.encrypt_inout_detached(&nonce, aad, buffer.into())?;
+    let tag = packet_cipher::encrypt(buffer, packet_nonce(sequence), key, aad)?;
     buffer_tag.copy_from_slice(&tag);
 
     Ok(())
@@ -169,6 +215,37 @@ mod tests {
         encrypt_in_place(&mut data, sequence, key, aad).unwrap();
         dencrypted_in_place(&mut data, sequence, key, aad).unwrap();
         assert_eq!(&data[..data_len], b"some packet data");
+    }
+
+    /// Servers and clients can use different implementations.
+    #[cfg(all(feature = "ring", not(target_family = "wasm")))]
+    #[test]
+    fn ring_is_compatible_with_rust_crypto() {
+        for len in 0..=crate::NETCODE_MAX_PACKET_BYTES {
+            let key = generate_random_bytes();
+            let nonce = packet_nonce(u64::from_le_bytes(generate_random_bytes()));
+            let aad: [u8; 30] = generate_random_bytes();
+            let aad = &aad[..len % 31];
+            let plain: Vec<u8> = (0..len).map(|i| (i * 7) as u8).collect();
+
+            let mut encrypted = plain.clone();
+            let tag = with_ring::encrypt(&mut encrypted, nonce, &key, aad).unwrap();
+            let mut expected = plain.clone();
+            let expected_tag = with_rust_crypto::encrypt(&mut expected, nonce, &key, aad).unwrap();
+            assert_eq!((&encrypted, tag), (&expected, expected_tag), "{len} bytes");
+
+            let mut decrypted = encrypted.clone();
+            with_ring::decrypt(&mut decrypted, tag, nonce, &key, aad).unwrap();
+            assert_eq!(decrypted, plain);
+            let mut decrypted = encrypted.clone();
+            with_rust_crypto::decrypt(&mut decrypted, tag, nonce, &key, aad).unwrap();
+            assert_eq!(decrypted, plain);
+
+            let mut wrong_tag = tag;
+            wrong_tag[len % NETCODE_MAC_BYTES] ^= 1;
+            assert!(with_ring::decrypt(&mut encrypted.clone(), wrong_tag, nonce, &key, aad).is_err());
+            assert!(with_ring::decrypt(&mut encrypted, tag, nonce, &key, b"other data").is_err());
+        }
     }
 
     #[test]

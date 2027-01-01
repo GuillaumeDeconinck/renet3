@@ -6,6 +6,7 @@
 
 - Add `NativeSocket::set_recv_buffer_size`, for servers with many clients.
 - Add a load test example.
+- Add the optional `ring` feature to `renetcode3`, `renet3_netcode` and `renet3_setup`, which encrypts packets faster on servers with many clients. The packets are the same, so clients do not need it.
 
 ### Behavior changes
 
