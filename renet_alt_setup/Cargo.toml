@@ -15,7 +15,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 
 [dependencies]
 log = { version = "0.4" }
-serde = { version = "1.0" }
+serde = { version = "1.0", features = ["derive"] }
 serde_with = { version = "3.25" }
 url = { version = "2.4", features = ["serde"] }
 

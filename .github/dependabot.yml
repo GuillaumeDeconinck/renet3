@@ -1,7 +1,11 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    directories:
+      - /
+      - /examples/echo_client_wasm
+      - /renet_alt/fuzz
+      - /renetcode_alt/fuzz
     schedule:
       interval: weekly
     cooldown:
