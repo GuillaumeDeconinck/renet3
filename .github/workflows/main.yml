@@ -17,6 +17,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +70,7 @@ jobs:
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +95,7 @@ jobs:
   wasm:
     name: WASM
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,9 +152,74 @@ jobs:
             cargo fuzz run "$target" -- -max_total_time=60 -max_len=4096
           done
 
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
+
+      - name: Cache crates
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --all-features --no-deps
+
+  # Other jobs enable features together, which hides code that only builds with some of them.
+  features:
+    name: Features
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache crates
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Pull requests reuse main's cache; saving their own would evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check without default features
+        run: |
+          for package in renet_alt renetcode_alt renet_alt_netcode renet_alt_setup renet_alt_steam; do
+            cargo check --locked -p "$package" --no-default-features
+          done
+
+      - name: Check each web transport alone
+        run: |
+          for feature in wt_server_transport ws_server_transport; do
+            cargo check --locked -p renet_alt_netcode --no-default-features --features "$feature"
+          done
+          for feature in wt_client_transport ws_client_transport; do
+            cargo check --locked -p renet_alt_netcode --no-default-features --features "$feature" --target wasm32-unknown-unknown
+          done
+
   format:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +248,7 @@ jobs:
   typos:
     name: Typos
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
