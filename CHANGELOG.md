@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Fixes
+
+- Fix the client panicking in debug builds on a connect token that expires before its creation.
+
 ## 2.0.0-beta.3 - 01/01/27
 
 The wire format is the same as in 2.0.0-beta.2, so clients and servers can be updated separately.
