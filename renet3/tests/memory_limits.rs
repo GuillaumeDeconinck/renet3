@@ -128,6 +128,42 @@ fn empty_ordered_messages_use_limited_memory() {
     send_empty_messages(|| DefaultChannel::ReliableOrdered);
 }
 
+/// The server does not read any message.
+#[test]
+fn empty_unreliable_messages_use_limited_memory() {
+    const MESSAGES_PER_PACKET: u16 = 1000;
+    let mut packet = vec![1, DefaultChannel::Unreliable.into()];
+    packet.extend(MESSAGES_PER_PACKET.to_be_bytes());
+    packet.resize(packet.len() + MESSAGES_PER_PACKET as usize, 0);
+
+    let mut server = new_server();
+    let before = allocated();
+    for _ in 0..1_000 {
+        server.process_packet_from(&packet, CLIENT_ID).unwrap();
+    }
+    let used = allocated() - before;
+    assert!(server.is_connected(CLIENT_ID));
+    assert!(used < MAX_ALLOCATED, "{} MiB allocated", used / MIB as isize);
+}
+
+/// Each slice reserves memory for a whole slice, even if its message is smaller.
+#[test]
+fn small_sliced_messages_do_not_retain_slices() {
+    let mut server = new_server();
+    let before = allocated();
+    for sequence in 0..20_000 {
+        let mut packet = vec![2];
+        put_varint(&mut packet, sequence);
+        packet.push(DefaultChannel::ReliableOrdered.into());
+        put_varint(&mut packet, sequence + 1); // message id
+        packet.extend([0, 1, 1, 1]); // slice index, number of slices, size, content
+        server.process_packet_from(&packet, CLIENT_ID).unwrap();
+    }
+    let used = allocated() - before;
+    assert!(server.is_connected(CLIENT_ID));
+    assert!(used < MAX_ALLOCATED, "{} MiB allocated", used / MIB as isize);
+}
+
 /// The rest of each packet is ignored, but must not stay in memory with its message.
 #[test]
 fn small_messages_do_not_retain_their_packets() {

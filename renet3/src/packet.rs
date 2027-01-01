@@ -159,6 +159,14 @@ impl AckRanges {
     }
 }
 
+/// Gets a message from a packet.
+///
+/// Small messages are copied, otherwise they would keep the memory of the whole packet in use until they are read, which is
+/// not counted in the memory usage of their channel.
+fn message_from_packet(packet: &Bytes, range: Range<usize>) -> Bytes {
+    if range.len() < packet.len() / 2 { Bytes::copy_from_slice(&packet[range]) } else { packet.slice(range) }
+}
+
 #[derive(Debug)]
 pub struct SmallReliableIterator {
     len: u16,
@@ -189,7 +197,7 @@ impl SmallReliableIterator {
         if b.cap() < message_len {
             return Err(SerializationError::BufferTooShort);
         }
-        let payload = self.bytes.slice(self.bytes_pos..(self.bytes_pos + message_len));
+        let payload = message_from_packet(&self.bytes, self.bytes_pos..(self.bytes_pos + message_len));
         self.bytes_pos += message_len;
         Ok(Some((message_id, payload)))
     }
@@ -235,7 +243,7 @@ impl SmallUnreliableIterator {
         if b.cap() < message_len {
             return Err(SerializationError::BufferTooShort);
         }
-        let payload = self.bytes.slice(self.bytes_pos..(self.bytes_pos + message_len));
+        let payload = message_from_packet(&self.bytes, self.bytes_pos..(self.bytes_pos + message_len));
         self.bytes_pos += message_len;
         Ok(Some(payload))
     }
