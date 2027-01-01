@@ -5,7 +5,7 @@ use std::{
 
 use bytes::Bytes;
 
-use super::SliceConstructor;
+use super::{SliceConstructor, max_received_messages};
 use crate::{
     channel::slice_constructor::SliceConstructorCache,
     error::ChannelError,
@@ -60,6 +60,8 @@ pub struct ReceiveChannelReliable {
     reliable_order: ReliableOrder,
     memory_usage_bytes: usize,
     max_memory_usage_bytes: usize,
+    /// Includes unordered messages that were already read, if an older message is missing.
+    max_messages: usize,
     // ----- Scratch space -----
     slice_cache: SliceConstructorCache,
 }
@@ -294,6 +296,7 @@ impl ReceiveChannelReliable {
             reliable_order,
             memory_usage_bytes: 0,
             max_memory_usage_bytes,
+            max_messages: max_received_messages(max_memory_usage_bytes),
             slice_cache: SliceConstructorCache::default(),
         }
     }
@@ -306,8 +309,9 @@ impl ReceiveChannelReliable {
 
         match &mut self.reliable_order {
             ReliableOrder::Ordered => {
+                let num_messages = self.messages.len();
                 if let btree_map::Entry::Vacant(entry) = self.messages.entry(message_id) {
-                    if self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
+                    if num_messages >= self.max_messages || self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
                         return Err(ChannelError::ReliableChannelMaxMemoryReached);
                     }
                     self.memory_usage_bytes += message.len();
@@ -324,7 +328,8 @@ impl ReceiveChannelReliable {
                 }
 
                 if !received_messages.contains(&message_id) {
-                    if self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
+                    if received_messages.len() >= self.max_messages || self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes
+                    {
                         return Err(ChannelError::ReliableChannelMaxMemoryReached);
                     }
                     self.memory_usage_bytes += message.len();

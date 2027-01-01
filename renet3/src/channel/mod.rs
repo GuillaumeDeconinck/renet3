@@ -7,6 +7,18 @@ use std::time::Duration;
 pub(crate) use slice_constructor::SliceConstructor;
 
 /// Delivery guarantee of a channel
+/// Estimated memory used to keep track of a received message, in addition to its content.
+const MESSAGE_OVERHEAD_BYTES: usize = 64;
+
+/// Returns how many received messages a channel may keep track of.
+///
+/// Small messages use much more memory than their size, so a limit on their size is not enough. The overhead is not added to
+/// the memory usage, since the sender only counts the size of its messages.
+fn max_received_messages(max_memory_usage_bytes: usize) -> usize {
+    const MIN_RECEIVED_MESSAGES: usize = 16 * 1024;
+    (max_memory_usage_bytes / MESSAGE_OVERHEAD_BYTES).max(MIN_RECEIVED_MESSAGES)
+}
+
 #[derive(Debug, Clone)]
 pub enum SendType {
     /// Messages can be lost or received out of order.
@@ -31,6 +43,9 @@ pub struct ChannelConfig {
     /// Maximum number of bytes that the channel may hold without acknowledgement of messages before becoming full.
     /// Unreliable channels will drop new messages when this value is reached.
     /// Reliable channels will cause a disconnect when this value is reached.
+    ///
+    /// Only the size of messages is counted. The number of received messages that a channel may hold is also limited, to one
+    /// per 64 bytes of this value, and at least 16384.
     pub max_memory_usage_bytes: usize,
     /// Delivery guarantee of the channel.
     pub send_type: SendType,

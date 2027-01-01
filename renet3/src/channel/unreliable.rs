@@ -6,7 +6,7 @@ use std::{
 use bytes::Bytes;
 
 use crate::{
-    channel::{SliceConstructor, slice_constructor::SliceConstructorCache},
+    channel::{SliceConstructor, max_received_messages, slice_constructor::SliceConstructorCache},
     error::ChannelError,
     packet::{Packet, SLICE_SIZE, Slice},
 };
@@ -41,6 +41,7 @@ pub struct ReceiveChannelUnreliable {
     slices_last_received: BTreeMap<u64, Duration>,
     max_memory_usage_bytes: usize,
     memory_usage_bytes: usize,
+    max_messages: usize,
     // See `SendChannelUnreliable`. Messages must not be dropped if this is set.
     ordered_reliable_substrate: bool,
     // ----- Scratch space -----
@@ -210,6 +211,7 @@ impl ReceiveChannelUnreliable {
             messages: VecDeque::new(),
             memory_usage_bytes: 0,
             max_memory_usage_bytes,
+            max_messages: max_received_messages(max_memory_usage_bytes),
             ordered_reliable_substrate: false,
             slice_cache: SliceConstructorCache::default(),
         }
@@ -221,7 +223,7 @@ impl ReceiveChannelUnreliable {
     }
 
     pub fn process_message(&mut self, message: Bytes) -> Result<(), ChannelError> {
-        if self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
+        if self.messages.len() >= self.max_messages || self.memory_usage_bytes + message.len() > self.max_memory_usage_bytes {
             if self.ordered_reliable_substrate {
                 return Err(ChannelError::ReliableChannelMaxMemoryReached);
             }
@@ -271,8 +273,7 @@ impl ReceiveChannelUnreliable {
             self.slice_cache.try_recover(self.slices.remove(&slice.message_id));
             self.slices_last_received.remove(&slice.message_id);
             self.memory_usage_bytes -= slice.num_slices * SLICE_SIZE;
-            self.memory_usage_bytes += message.len();
-            self.messages.push_back(message);
+            self.process_message(message)?;
         } else {
             self.slices_last_received.insert(slice.message_id, current_time);
         }

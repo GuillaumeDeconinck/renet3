@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## Unreleased
+
+### Behavior changes
+
+- `NetcodeServerTransport` receives up to 4 packets per update for each of its `max_clients` by default, and at least 256. A limit set with `set_max_packets_per_update` is not changed.
+- Channels limit the number of received messages that they hold, to one per 64 bytes of `max_memory_usage_bytes` and at least 16384. As with the memory limit, unreliable channels drop new messages and reliable channels disconnect.
+- `SteamClientTransport::send_packets` logs errors of single packets instead of returning them, and only returns errors of the flush.
+
+### Fixes
+
+- Return an error for packets that are too short on sockets that do their own encryption.
+- Reject connection responses with the challenge of another client or connect token.
+- Fix received messages and expired message fragments using more memory than the channel limits.
+- Fix disconnects when packets arrive late while many others are missing.
+- Fix the Steam transports not flushing packets after a send error.
+- Fix the visualizer panicking in debug builds if all values of a graph are zero.
+- Fix `RenetServer::new_local_client` using the channels of the server.
+- Return an error instead of panicking for connect tokens without a server address.
+
 ## 2.0.0-beta.1 - 12/31/26
 
 First version of the Renet3 fork, based on Renet2 1.0.2. The new `netcode` protocol version has not been tested in a released game yet.
