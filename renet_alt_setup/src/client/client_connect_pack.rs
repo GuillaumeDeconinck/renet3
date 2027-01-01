@@ -74,6 +74,7 @@ impl ClientConnectPack {
                         .to_string(),
                 );
             }
+            #[cfg(feature = "ws_tokens")]
             #[allow(unused_variables)]
             ServerConnectToken::WasmWs { token, url } => {
                 #[cfg(all(target_family = "wasm", feature = "ws_client_transport"))]

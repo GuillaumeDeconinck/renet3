@@ -4,6 +4,7 @@
 
 ### Breaking changes
 
+- `ServerConnectToken::WasmWs` and the websocket connect metadata of `renet_alt_setup` need the new `ws_tokens` feature, which the WebSocket transports enable, so that other builds do not depend on `url`. The serialized form is unchanged.
 - `WebServerDestination` is only available with the `wt_client_transport` or `wt_server_transport` feature of `renet_alt_netcode`, so that other builds do not depend on `url` and `hmac-sha256`.
 - Remove the `renet_alt_visualizer` crate and the chat demo. Both remain available in version 2.0.0-beta.3.
 
