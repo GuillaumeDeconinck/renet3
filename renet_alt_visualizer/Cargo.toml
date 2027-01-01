@@ -1,0 +1,18 @@
+[package]
+name = "renet_alt_visualizer"
+version = "2.0.0-beta.3"
+keywords = ["gamedev", "networking"]
+description = "Egui metrics visualizer for the renet_alt crate"
+repository = "https://github.com/GuillaumeDeconinck/renet_alt"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+edition = "2024"
+rust-version = "1.101"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
+
+[dependencies]
+renet_alt = { path = "../renet_alt", version = "2.0.0-beta.3" }
+egui = "0.38"

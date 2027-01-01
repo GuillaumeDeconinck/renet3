@@ -1,4 +1,4 @@
-# Renet3
+# Renet Alt
 
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
@@ -8,11 +8,14 @@
 > the help of AI. It is provided as is, without any guarantee. Review and test
 > it yourself before relying on it.
 
-Renet3 is an independent fork of [Renet2](https://github.com/UkoeHB/renet2),
-which is itself a fork of [Renet](https://github.com/lucaspoffo/renet). It is
-maintained for the needs of its maintainer's games, with the aim of fixing
-issues encountered in those games. Its crates and Rust imports use the
-`renet3` name.
+Renet Alt is an independent fork of [Renet2](https://github.com/UkoeHB/renet2),
+which is itself a fork of [Renet](https://github.com/lucaspoffo/renet). It is an
+alternative, not a successor: it is not affiliated with or endorsed by the
+authors of either project. It is maintained for the needs of its maintainer's
+games, with the aim of fixing issues encountered in those games.
+
+Its crates and Rust imports use the `renet_alt` name. They were named `renet3`
+up to version 2.0.0-beta.2.
 
 The Bevy integrations and demo were removed because this fork currently targets
 a Unity project using a native Rust plugin. If the repository gains traction,
@@ -29,8 +32,8 @@ from this repository, add them to your game's `Cargo.toml`, with the same tag
 for both:
 
 ```toml
-renet3 = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.2" }
-renet3_netcode = { git = "https://github.com/GuillaumeDeconinck/renet3.git", tag = "v2.0.0-beta.2" }
+renet_alt = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.3" }
+renet_alt_netcode = { git = "https://github.com/GuillaumeDeconinck/renet_alt.git", tag = "v2.0.0-beta.3" }
 ```
 
 Use the same tag for your clients, servers and any service that issues connect
@@ -61,7 +64,7 @@ The committed lockfile preserves the reviewed versions through the cooldown.
 It does not control dependency versions in downstream games, which should
 maintain their own lockfiles and security-update process.
 
-Cargo does not apply this repository's configuration when a game uses Renet3
+Cargo does not apply this repository's configuration when a game uses Renet Alt
 as a dependency. To use the same policy in a game, add the following to the
 game's `.cargo/config.toml`:
 
@@ -79,7 +82,7 @@ assets may have their own licenses.
 
 ## Features
 
-Renet3 is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
+Renet Alt is a networking library for Server/Client games. It is focused on fast-paced competitive games such as FPS, but is also suitable for slow-paced games.
 
 Provides the following features:
 
@@ -89,9 +92,9 @@ Provides the following features:
     - ReliableUnordered: guarantee of message delivery but not order
     - Unreliable: no guarantee of message delivery or order
 - Packet fragmentation and reassembly
-- Authentication and encryption using [renetcode3](https://github.com/GuillaumeDeconinck/renet3/tree/main/renetcode3)
+- Authentication and encryption using [renetcode_alt](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renetcode_alt)
     - The underlying data transport/socket can be customized. Both unencrypted (e.g. UDP/in-memory) and encrypted (e.g. WebTransport/WebSocket) data transports are supported.
-    - The `renetcode3` transport layer can be replaced with a custom one (e.g. `renet3_steam` has Stream transports that integrate with the message channel layer from `renet3`).
+    - The `renetcode_alt` transport layer can be replaced with a custom one (e.g. `renet_alt_steam` has Stream transports that integrate with the message channel layer from `renet_alt`).
 - Built-in UDP sockets, in-memory sockets, WebTransport sockets, and WebSocket sockets for flexible cross-platform networking using the `netcode` protocol.
 
 
@@ -105,13 +108,13 @@ Extended the original [netcode](https://github.com/mas-bandwidth/netcode) protoc
 - Optional transport reliability. This supports data transports that are automatically reliable.
 - Servers with multiple concurrent data transports (e.g. UDP sockets and WebTransport).
 
-See `renetcode3/NETCODE_EXTENSIONS.md`.
+See `renetcode_alt/NETCODE_EXTENSIONS.md`.
 
 ### Additional features
 
 - Built-in data transports: UDP, memory channels, WebTransport, WebSockets.
     - See [`examples`](examples) for a fully cross-platform demo.
-- New `renet3_setup` crate for setting up cross-platform servers and clients.
+- New `renet_alt_setup` crate for setting up cross-platform servers and clients.
 
 ### Improvements
 
@@ -127,9 +130,9 @@ Build workspace docs (no WASM):
 cargo doc --open --no-deps --all-features
 ```
 
-Build WASM docs (`renet3_netcode` crate only):
+Build WASM docs (`renet_alt_netcode` crate only):
 ```
-cd renet3_netcode &&\
+cd renet_alt_netcode &&\
 cargo doc --open --no-deps --no-default-features --features=wt_client_transport,ws_client_transport --target wasm32-unknown-unknown
 ```
 
@@ -171,15 +174,15 @@ let channel_config = ChannelConfig {
 
 ## Usage
 
-Renet3 aims to have a simple API that is easy to integrate with any code base. Poll for new messages at the start of a frame with `update`. Call `send_packets` from the transport layer to send packets to the client/server.
+Renet Alt aims to have a simple API that is easy to integrate with any code base. Poll for new messages at the start of a frame with `update`. Call `send_packets` from the transport layer to send packets to the client/server.
 
 These examples use `Unsecure` authentication, which is only suitable for development: connections are not protected, and clients choose their own id. In production, use `ServerAuthentication::Secure` with a private key, and have your backend send a new `ConnectToken` to the client for each connection attempt.
 
 ### Server
 
 ```rust
-use renet3::{ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
-use renet3_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
+use renet_alt::{ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
+use renet_alt_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     time::{Duration, SystemTime},
@@ -260,15 +263,15 @@ socket.set_recv_buffer_size(4 * 1024 * 1024).unwrap();
 
 Linux limits the size to `net.core.rmem_max`. Its usual default only fits about 440 small packets, and it can be raised with `sysctl -w net.core.rmem_max=4194304`.
 
-Encryption takes a large part of the time to send packets. Dedicated servers can enable the `ring` feature of `renet3_netcode` or `renet3_setup` to make it faster. It needs a C compiler to build.
+Encryption takes a large part of the time to send packets. Dedicated servers can enable the `ring` feature of `renet_alt_netcode` or `renet_alt_setup` to make it faster. It needs a C compiler to build.
 
 Clients and games hosted by a player have few connections, so they don't need the feature. Packets are the same with and without it. Build the server and the client with separate `cargo build -p` commands, since Cargo can otherwise enable the feature for both.
 
 ### Client
 
 ```rust
-use renet3::{ConnectionConfig, DefaultChannel, RenetClient};
-use renet3_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
+use renet_alt::{ConnectionConfig, DefaultChannel, RenetClient};
+use renet_alt_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
 use std::{
     net::{SocketAddr, UdpSocket},
     time::{Duration, SystemTime},
@@ -322,18 +325,18 @@ loop {
 
 ## Demos
 
-You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples) for basic usage of the library. Usage, from the root of the repository:
+You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_netcode/examples) for basic usage of the library. Usage, from the root of the repository:
 
 - Server: `cargo run --example echo_native -- server 5000`
 - Client: `cargo run --example echo_native -- client 127.0.0.1:5000 CoolNickName`
 
-The [load test](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples/load_test.rs) measures a server with many clients, on one or two machines:
+The [load test](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_netcode/examples/load_test.rs) measures a server with many clients, on one or two machines:
 
-- `cargo run --release -p renet3_netcode --example load_test -- local --clients 256 --hz 60 --loss 2`
+- `cargo run --release -p renet_alt_netcode --example load_test -- local --clients 256 --hz 60 --loss 2`
 
-Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/examples/) that demonstrates a multi-platform setup.
+Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/examples/) that demonstrates a multi-platform setup.
 
-Or look at the chat demo for a more complex use of renet3:
+Or look at the chat demo for a more complex use of renet_alt:
 
 <details><summary>Chat Demo</summary>
 <br/>
@@ -343,17 +346,17 @@ Simple chat application made with egui to demonstrate how you could handle error
 
 [Chat Demo.webm](https://user-images.githubusercontent.com/35241085/180664911-0baf7b35-c9d4-43ff-b793-5955060adebc.webm)
 
-[Repository](https://github.com/GuillaumeDeconinck/renet3/tree/main/demo_chat)
+[Repository](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/demo_chat)
 </details>
 
 ## Plugins
 
-Check out [renet3_steam](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_steam) if you want to use the steam transport layer instead of the default one.
+Check out [renet_alt_steam](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_steam) if you want to use the steam transport layer instead of the default one.
 
-Check out [renet3_setup](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_setup) if you plan to use the `netcode` transports. It greatly simplifies setting up servers and clients for production environments.
+Check out [renet_alt_setup](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_setup) if you plan to use the `netcode` transports. It greatly simplifies setting up servers and clients for production environments.
 
 ## Visualizer
 
-Check out [renet3_visualizer](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_visualizer) for an egui plugin to plot metrics data from renet clients and servers:
+Check out [renet_alt_visualizer](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_visualizer) for an egui plugin to plot metrics data from renet clients and servers:
 
 https://user-images.githubusercontent.com/35241085/175834010-b1eafd77-7ea2-47dc-a915-a399099c7a99.mp4

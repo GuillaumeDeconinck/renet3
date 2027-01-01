@@ -37,9 +37,9 @@ jobs:
       - name: Test
         run: |
           cargo test --locked
-          cargo test --locked -p renet3_netcode --features wt_server_transport
-          cargo test --locked -p renet3_netcode --features ws_server_transport
-          cargo test --locked -p renetcode3 -p renet3_netcode --features ring
+          cargo test --locked -p renet_alt_netcode --features wt_server_transport
+          cargo test --locked -p renet_alt_netcode --features ws_server_transport
+          cargo test --locked -p renetcode_alt -p renet_alt_netcode --features ring
 
   # Unity players mostly use Windows, where UDP sockets report errors that Linux does not.
   test-windows:
@@ -64,7 +64,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test native networking
-        run: cargo test --locked -p renet3 -p renetcode3 -p renet3_netcode
+        run: cargo test --locked -p renet_alt -p renetcode_alt -p renet_alt_netcode
 
   clippy:
     name: Clippy

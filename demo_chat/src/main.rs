@@ -1,7 +1,7 @@
 use client::ChatApp;
 use eframe::{App, egui};
-use renet3::ClientId;
-use renet3_netcode::NETCODE_USER_DATA_BYTES;
+use renet_alt::ClientId;
+use renet_alt_netcode::NETCODE_USER_DATA_BYTES;
 use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;

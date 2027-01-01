@@ -1,8 +1,8 @@
 use eframe::egui;
 use log::error;
-use renet3::{ClientId, DefaultChannel, RenetClient};
-use renet3_netcode::NetcodeClientTransport;
-use renet3_visualizer::RenetClientVisualizer;
+use renet_alt::{ClientId, DefaultChannel, RenetClient};
+use renet_alt_netcode::NetcodeClientTransport;
+use renet_alt_visualizer::RenetClientVisualizer;
 
 use std::{collections::HashMap, time::Instant};
 

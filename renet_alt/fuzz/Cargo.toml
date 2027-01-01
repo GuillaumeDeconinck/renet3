@@ -1,0 +1,28 @@
+[package]
+name = "renet_alt-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.101"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.renet_alt]
+path = ".."
+
+# Prevent this from interfering with workspaces
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "process_packet"
+path = "fuzz_targets/process_packet.rs"
+test = false
+doc = false

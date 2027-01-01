@@ -5,9 +5,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use renet3::{ClientId, ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
-use renet3_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
-use renet3_visualizer::RenetServerVisualizer;
+use renet_alt::{ClientId, ConnectionConfig, DefaultChannel, RenetServer, ServerEvent};
+use renet_alt_netcode::{NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig};
+use renet_alt_visualizer::RenetServerVisualizer;
 
 use crate::{ClientMessages, Message, PROTOCOL_ID, ServerMessages, Username};
 use log::info;
@@ -109,8 +109,8 @@ impl ChatServer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use renet3::RenetClient;
-    use renet3_netcode::{ClientAuthentication, NetcodeClientTransport};
+    use renet_alt::RenetClient;
+    use renet_alt_netcode::{ClientAuthentication, NetcodeClientTransport};
     use std::time::Instant;
 
     #[test]

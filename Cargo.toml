@@ -4,12 +4,12 @@ members = [
   #"examples/echo_client_wasm", # requires wasm32-unknown-unknown target
   "examples/echo_server_cross",
   "demo_chat",
-  "renet3",
-  "renet3_netcode",
-  "renet3_visualizer",
-  "renet3_setup",
-  "renet3_steam",
-  "renetcode3",
+  "renet_alt",
+  "renet_alt_netcode",
+  "renet_alt_visualizer",
+  "renet_alt_setup",
+  "renet_alt_steam",
+  "renetcode_alt",
 ]
 exclude = ["examples/echo_client_wasm"]
 resolver = "3"

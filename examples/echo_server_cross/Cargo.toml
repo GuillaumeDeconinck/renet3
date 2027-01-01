@@ -13,11 +13,11 @@ tokio = { version = "1", features = ["full"] }
 url = "2.4"
 warp = { version = "0.4", features = ["server"] }
 
-renet3 = { path = "../../renet3", default-features = false }
-renet3_netcode = { path = "../../renet3_netcode", default-features = false, features = [
+renet_alt = { path = "../../renet_alt", default-features = false }
+renet_alt_netcode = { path = "../../renet_alt_netcode", default-features = false, features = [
   "serde",
   "native_transport",
   "wt_server_transport",
   "ws_server_transport",
 ] }
-renetcode3 = { path = "../../renetcode3" }
+renetcode_alt = { path = "../../renetcode_alt" }

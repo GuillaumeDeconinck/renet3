@@ -1121,9 +1121,9 @@ dependencies = [
  "env_logger",
  "log",
  "postcard",
- "renet3",
- "renet3_netcode",
- "renet3_visualizer",
+ "renet_alt",
+ "renet_alt_netcode",
+ "renet_alt_visualizer",
  "serde",
 ]
 
@@ -1247,9 +1247,9 @@ dependencies = [
  "env_logger",
  "futures",
  "log",
- "renet3",
- "renet3_netcode",
- "renetcode3",
+ "renet_alt",
+ "renet_alt_netcode",
+ "renetcode_alt",
  "reqwest",
  "tokio",
 ]
@@ -1260,9 +1260,9 @@ version = "0.1.0"
 dependencies = [
  "env_logger",
  "log",
- "renet3",
- "renet3_netcode",
- "renetcode3",
+ "renet_alt",
+ "renet_alt_netcode",
+ "renetcode_alt",
  "tokio",
  "url",
  "warp",
@@ -4134,8 +4134,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
-name = "renet3"
-version = "2.0.0-beta.2"
+name = "renet_alt"
+version = "2.0.0-beta.3"
 dependencies = [
  "bytes",
  "env_logger",
@@ -4144,8 +4144,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "renet3_netcode"
-version = "2.0.0-beta.2"
+name = "renet_alt_netcode"
+version = "2.0.0-beta.3"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4164,8 +4164,8 @@ dependencies = [
  "octets",
  "quinn",
  "rcgen",
- "renet3",
- "renetcode3",
+ "renet_alt",
+ "renetcode_alt",
  "rustls",
  "rustls-pki-types",
  "send_wrapper",
@@ -4187,14 +4187,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "renet3_setup"
-version = "2.0.0-beta.2"
+name = "renet_alt_setup"
+version = "2.0.0-beta.3"
 dependencies = [
  "enfync",
  "getrandom 0.4.4",
  "log",
- "renet3",
- "renet3_netcode",
+ "renet_alt",
+ "renet_alt_netcode",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -4206,26 +4206,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "renet3_steam"
-version = "2.0.0-beta.2"
+name = "renet_alt_steam"
+version = "2.0.0-beta.3"
 dependencies = [
  "env_logger",
  "log",
- "renet3",
+ "renet_alt",
  "steamworks",
 ]
 
 [[package]]
-name = "renet3_visualizer"
-version = "2.0.0-beta.2"
+name = "renet_alt_visualizer"
+version = "2.0.0-beta.3"
 dependencies = [
  "egui",
- "renet3",
+ "renet_alt",
 ]
 
 [[package]]
-name = "renetcode3"
-version = "2.0.0-beta.2"
+name = "renetcode_alt"
+version = "2.0.0-beta.3"
 dependencies = [
  "chacha20",
  "chacha20poly1305",

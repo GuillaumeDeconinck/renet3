@@ -6,12 +6,12 @@ rust-version = "1.101"
 publish = false
 
 [dependencies]
-renet3 = { path = "../renet3" }
-renet3_netcode = { path = "../renet3_netcode", features = [
+renet_alt = { path = "../renet_alt" }
+renet_alt_netcode = { path = "../renet_alt_netcode", features = [
   "native_transport",
   "serde",
 ] }
-renet3_visualizer = { path = "../renet3_visualizer" }
+renet_alt_visualizer = { path = "../renet_alt_visualizer" }
 eframe = "0.38"
 serde = { version = "1.0", features = ["derive"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }

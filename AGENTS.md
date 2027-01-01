@@ -1,6 +1,6 @@
 # Project instructions
 
-Renet3 is an independent fork of Renet2, itself a fork of Renet. It is a Rust
+Renet Alt is an independent fork of Renet2, itself a fork of Renet. It is a Rust
 networking workspace for multiplayer games, including servers exposed directly
 to the Internet. Preserve upstream attribution and the MIT OR Apache-2.0
 licenses.
@@ -21,11 +21,11 @@ licenses.
 
 ## Workspace map
 
-- `renet3`: message channels, reliability, packet handling, and connection state.
-- `renetcode3`: connection management, authentication, and packet protocol.
-- `renet3_netcode`: transport integration, including UDP, in-memory,
+- `renet_alt`: message channels, reliability, packet handling, and connection state.
+- `renetcode_alt`: connection management, authentication, and packet protocol.
+- `renet_alt_netcode`: transport integration, including UDP, in-memory,
   WebSocket, and WebTransport sockets behind feature flags.
-- `renet3_setup`, `renet3_steam`, and `renet3_visualizer`: setup helpers,
+- `renet_alt_setup`, `renet_alt_steam`, and `renet_alt_visualizer`: setup helpers,
   Steam transport, and network metrics UI.
 - `examples` and `demo_chat`: examples and demos. The WASM
   example is excluded from the root workspace and has its own target needs.

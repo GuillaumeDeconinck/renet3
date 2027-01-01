@@ -1,8 +1,8 @@
-use renet3::{ConnectionConfig, DefaultChannel, RenetClient};
-use renet3_netcode::{
+use renet_alt::{ConnectionConfig, DefaultChannel, RenetClient};
+use renet_alt_netcode::{
     webtransport_is_available_with_cert_hashes, ClientSocket, CongestionControl, NetcodeClientTransport, ServerCertHash, WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient, WebTransportClientConfig
 };
-use renetcode3::ClientAuthentication;
+use renetcode_alt::ClientAuthentication;
 use std::time::Duration;
 use wasm_bindgen::{prelude::wasm_bindgen, JsValue};
 use wasm_timer::{SystemTime, UNIX_EPOCH};
@@ -22,7 +22,7 @@ impl ChatApplication {
         tracing_wasm::set_as_global_default();
         let _ = console_log::init_with_level(log::Level::Debug); // tracing_wasm doesn't unify with log crate
 
-        // Wait for renet3 server connection info.
+        // Wait for renet_alt server connection info.
         tracing::info!("getting server info");
         let (wt_server_dest, wt_server_cert_hash, ws_server_url) = reqwest::get("http://127.0.0.1:4433/wasm")
             .await

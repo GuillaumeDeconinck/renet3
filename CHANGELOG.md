@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2.0.0-beta.3 - 01/01/27
+
+The wire format is the same as in 2.0.0-beta.2, so clients and servers can be updated separately.
+
+### Breaking changes
+
+- Rename the project to Renet Alt, to make clear that it is not a successor of Renet or Renet2. The repository is now `GuillaumeDeconinck/renet_alt`.
+- Rename the `renet3` crates to `renet_alt`, and `renetcode3` to `renetcode_alt`. For example, `renet3_netcode` is now `renet_alt_netcode`. Names of types do not change.
+- Rename `setup_renet3_client`, `setup_combo_renet3_server` and `setup_combo_renet3_server_with_key` to `setup_renet_alt_client`, `setup_combo_renet_alt_server` and `setup_combo_renet_alt_server_with_key`.
+
 ## 2.0.0-beta.2 - 01/01/27
 
 The wire format is the same as in 2.0.0-beta.1, so clients and servers can be updated separately.
