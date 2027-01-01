@@ -62,6 +62,7 @@ server_full = [
 
 # Re-exports of renet3_netcode features
 netcode = ["dep:renet3_netcode"]
+ring = ["netcode", "renet3_netcode/ring"]
 native_transport = ["netcode", "renet3_netcode/native_transport"]
 memory_transport = ["netcode", "renet3_netcode/memory_transport"]
 wt_server_transport = [
