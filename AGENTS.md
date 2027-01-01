@@ -25,10 +25,9 @@ licenses.
 - `renetcode_alt`: connection management, authentication, and packet protocol.
 - `renet_alt_netcode`: transport integration, including UDP, in-memory,
   WebSocket, and WebTransport sockets behind feature flags.
-- `renet_alt_setup`, `renet_alt_steam`, and `renet_alt_visualizer`: setup helpers,
-  Steam transport, and network metrics UI.
-- `examples` and `demo_chat`: examples and demos. The WASM
-  example is excluded from the root workspace and has its own target needs.
+- `renet_alt_setup` and `renet_alt_steam`: setup helpers and Steam transport.
+- `examples`: examples. The WASM example is excluded from the root workspace and
+  has its own target needs.
 
 ## Networking changes
 
@@ -57,3 +56,20 @@ Some features require additional platforms or dependencies; state any limits.
 Respect the user's instructions when they restrict executing code, tests, or
 network access. For documentation-only changes, a focused diff review is
 normally sufficient.
+
+CI also tests feature-gated code that a single-package `cargo test` skips:
+
+```sh
+cargo test -p renet_alt_netcode --features wt_server_transport
+cargo test -p renet_alt_netcode --features ws_server_transport
+cargo test -p renetcode_alt -p renet_alt_netcode --features ring
+```
+
+## Changelog and releases
+
+- Add user-visible changes to `CHANGELOG.md`, marking breaking changes and
+  whether the wire format changed.
+- To release, update the crate versions and the versions of their path
+  dependencies, the root, WASM and fuzz lockfiles, the tag in the `README.md`
+  install snippet, and the changelog heading. Merge that as
+  `chore: release <version>`, then tag the merge commit `v<version>`.

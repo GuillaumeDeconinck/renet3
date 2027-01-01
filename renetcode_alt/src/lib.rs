@@ -14,8 +14,8 @@
 //! - DDoS amplification
 //! - Packet replay attacks
 //!
-//! [standard]: https://github.com/networkprotocol/netcode/blob/master/STANDARD.md
-//! [netcode]: https://github.com/networkprotocol/netcode
+//! [standard]: https://github.com/mas-bandwidth/netcode/blob/v1.5.0/STANDARD.md
+//! [netcode]: https://github.com/mas-bandwidth/netcode
 #![cfg_attr(docsrs, feature(doc_cfg))]
 mod client;
 mod crypto;
