@@ -11,10 +11,30 @@ pub struct NativeSocket {
 }
 
 impl NativeSocket {
+    /// Receive buffer size that [`Self::new`] requests, unless the socket already has a larger one.
+    ///
+    /// On Linux this fits about 2000 small packets, or 900 packets of the maximum size.
+    pub const DEFAULT_RECV_BUFFER_SIZE: usize = 1024 * 1024;
+
     /// Makes a new native socket.
+    ///
+    /// Raises the size of the socket's receive buffer to [`Self::DEFAULT_RECV_BUFFER_SIZE`] if the system allows it. Use
+    /// [`Self::set_recv_buffer_size`] to change it.
     pub fn new(socket: UdpSocket) -> Result<Self, NetcodeError> {
         socket.set_nonblocking(true)?;
-        Ok(Self { socket })
+        let socket = Self { socket };
+        if let Err(e) = socket.raise_recv_buffer_size() {
+            // The socket still works with its current size.
+            log::debug!("Failed to raise the receive buffer size: {e}");
+        }
+        Ok(socket)
+    }
+
+    fn raise_recv_buffer_size(&self) -> std::io::Result<()> {
+        if self.recv_buffer_size()? < Self::DEFAULT_RECV_BUFFER_SIZE {
+            SockRef::from(&self.socket).set_recv_buffer_size(Self::DEFAULT_RECV_BUFFER_SIZE)?;
+        }
+        Ok(())
     }
 
     /// Returns the size of the socket's receive buffer in bytes, as reported by the operating system.
@@ -27,7 +47,7 @@ impl NativeSocket {
     /// Sets the size of the socket's receive buffer in bytes.
     ///
     /// Packets that arrive between two updates wait in this buffer, and are lost when it is full. A server with many clients
-    /// needs more than the default of most systems. For example, the usual default on Linux only fits about 220 small packets.
+    /// may need more than [`Self::DEFAULT_RECV_BUFFER_SIZE`], especially if it has a low tick rate.
     ///
     /// Linux silently limits the size to `net.core.rmem_max`, and other systems may return an error. Returns the new size,
     /// see [`Self::recv_buffer_size`].
@@ -109,6 +129,30 @@ impl ClientSocket for NativeSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raises_default_receive_buffer_size() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let system_default = SockRef::from(&socket).recv_buffer_size().unwrap();
+
+        let size = NativeSocket::new(socket).unwrap().recv_buffer_size().unwrap();
+
+        // Systems can limit the size to less than the requested one.
+        assert!(
+            size > system_default || system_default >= NativeSocket::DEFAULT_RECV_BUFFER_SIZE,
+            "{system_default} -> {size}"
+        );
+    }
+
+    #[test]
+    fn keeps_larger_receive_buffer() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        // The system may limit this, or refuse it.
+        let _ = SockRef::from(&socket).set_recv_buffer_size(3 * NativeSocket::DEFAULT_RECV_BUFFER_SIZE);
+        let size = SockRef::from(&socket).recv_buffer_size().unwrap();
+
+        assert!(NativeSocket::new(socket).unwrap().recv_buffer_size().unwrap() >= size);
+    }
 
     #[test]
     fn sets_receive_buffer_size() {

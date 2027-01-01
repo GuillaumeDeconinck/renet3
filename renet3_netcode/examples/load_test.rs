@@ -29,7 +29,7 @@ Options:
   --input N        bytes of unreliable input sent by each client per tick (default 60)
   --event N        bytes of a reliable message sent to all clients 10 times per second (default 50)
   --seconds N      duration of the measurement (default 10)
-  --recv-buffer N  receive buffer of the server's socket in bytes, 0 for the system's default (default 4194304)
+  --recv-buffer N  receive buffer of the server's socket in bytes, 0 for the default of `NativeSocket` (default 0)
   --loss N         percentage of packets that clients drop, in each direction (default 0)
   --burst          send the inputs of all clients at the same time, instead of spreading them over the tick";
 
@@ -66,7 +66,7 @@ impl Options {
             input: 60,
             event: 50,
             seconds: 10,
-            recv_buffer: 4 * 1024 * 1024,
+            recv_buffer: 0,
             loss: 0.0,
             burst: false,
         };
