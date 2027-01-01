@@ -1142,6 +1142,7 @@ impl RenetClient {
                 // New sequence is before this range and not extensible to it
                 // Add new range to the left
                 self.pending_acks.insert(index, sequence..sequence + 1);
+                self.limit_pending_ack_ranges();
                 return;
             }
         }
@@ -1149,7 +1150,11 @@ impl RenetClient {
         // New sequence was not before or adjacent to any range
         // Add new range with only this sequence at the end
         self.pending_acks.push(sequence..sequence + 1);
+        self.limit_pending_ack_ranges();
+    }
 
+    /// Removes the oldest range if there are more than can be serialized.
+    fn limit_pending_ack_ranges(&mut self) {
         if self.pending_acks.len() as u64 > MAX_ACK_RANGES {
             self.pending_acks.remove(0);
         }
