@@ -1,4 +1,4 @@
-use super::MAX_MESSAGE_BATCH_SIZE;
+use super::{MAX_MESSAGE_BATCH_SIZE, send_and_flush};
 use renet3::RenetClient;
 use steamworks::{
     SteamError, SteamId,
@@ -156,11 +156,11 @@ impl SteamClientTransport {
         let ConnectionState::Connected { connection } = &mut self.state else {
             unreachable!()
         };
-        let packets = client.get_packets_to_send();
-        for packet in packets {
-            connection.send_message(packet, SendFlags::UNRELIABLE)?;
-        }
-
-        connection.flush_messages()
+        send_and_flush(
+            "server",
+            client.get_packets_to_send(),
+            |packet| connection.send_message(packet, SendFlags::UNRELIABLE).map(|_| ()),
+            || connection.flush_messages(),
+        )
     }
 }

@@ -8,7 +8,7 @@ use steamworks::{
     networking_types::{AppNetConnectionEnd, ListenSocketEvent, NetConnectionEnd, NetworkingConfigEntry, SendFlags},
 };
 
-use super::MAX_MESSAGE_BATCH_SIZE;
+use super::{MAX_MESSAGE_BATCH_SIZE, send_and_flush};
 
 pub enum AccessPermission {
     /// Everyone can connect
@@ -171,20 +171,19 @@ impl SteamServerTransport {
 
     /// Send packets to connected clients.
     pub fn send_packets(&mut self, server: &mut RenetServer) {
-        'connections: for (&client_id, connection) in &self.connections {
+        for (&client_id, connection) in &self.connections {
             let Ok(packets) = server.get_packets_to_send(client_id) else {
                 continue;
             };
 
             // TODO: while this works fine we should probably use the send_messages function from the listen_socket
-            for packet in packets {
-                if let Err(e) = connection.send_message(packet, SendFlags::UNRELIABLE) {
-                    log::error!("Failed to send packet to client {client_id}: {e}");
-                    continue 'connections;
-                }
-            }
-
-            if let Err(e) = connection.flush_messages() {
+            let result = send_and_flush(
+                format_args!("client {client_id}"),
+                packets,
+                |packet| connection.send_message(packet, SendFlags::UNRELIABLE).map(|_| ()),
+                || connection.flush_messages(),
+            );
+            if let Err(e) = result {
                 log::error!("Failed flush messages for {client_id}: {e}");
             }
         }
