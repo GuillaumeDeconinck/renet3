@@ -28,7 +28,7 @@ default = ["native_transport"]
 serde = ["dep:serde", "serde/serde_derive", "url/serde"]
 
 # Enable native UdpSocket transports
-native_transport = []
+native_transport = ["dep:socket2"]
 
 # Enable in-memory transports
 memory_transport = ["dep:crossbeam"]
@@ -181,6 +181,10 @@ features = [
   "Window",
   "Navigator",
 ]
+
+# Native sockets
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+socket2 = { version = "0.6", optional = true }
 
 [dev-dependencies]
 env_logger = "0.11"

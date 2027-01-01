@@ -248,6 +248,17 @@ loop {
 }
 ```
 
+#### Many clients
+
+Packets that arrive between two updates wait in the receive buffer of the UDP socket, and are lost when it is full. The default on Linux only fits about 220 small packets, so use a larger one on servers with many clients:
+
+```rust
+let socket = NativeSocket::new(socket).unwrap();
+socket.set_recv_buffer_size(4 * 1024 * 1024).unwrap();
+```
+
+Linux limits the size to `net.core.rmem_max`, which can be raised with `sysctl -w net.core.rmem_max=4194304`.
+
 ### Client
 
 ```rust
@@ -310,6 +321,10 @@ You can check out the minimal [echo example](https://github.com/GuillaumeDeconin
 
 - Server: `cargo run --example echo_native -- server 5000`
 - Client: `cargo run --example echo_native -- client 127.0.0.1:5000 CoolNickName`
+
+The [load test](https://github.com/GuillaumeDeconinck/renet3/tree/main/renet3_netcode/examples/load_test.rs) measures a server with many clients, on one or two machines:
+
+- `cargo run --release -p renet3_netcode --example load_test -- local --clients 256 --hz 60 --loss 2`
 
 Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet3/tree/main/examples/) that demonstrates a multi-platform setup.
 

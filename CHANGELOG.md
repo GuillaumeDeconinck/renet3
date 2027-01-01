@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Additions
+
+- Add `NativeSocket::set_recv_buffer_size`, for servers with many clients.
+- Add a load test example.
+
 ### Behavior changes
 
 - `NetcodeServerTransport` receives up to 4 packets per update for each of its `max_clients` by default, and at least 256. A limit set with `set_max_packets_per_update` is not changed.
