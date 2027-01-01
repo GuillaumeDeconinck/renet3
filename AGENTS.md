@@ -57,3 +57,20 @@ Some features require additional platforms or dependencies; state any limits.
 Respect the user's instructions when they restrict executing code, tests, or
 network access. For documentation-only changes, a focused diff review is
 normally sufficient.
+
+CI also tests feature-gated code that a single-package `cargo test` skips:
+
+```sh
+cargo test -p renet_alt_netcode --features wt_server_transport
+cargo test -p renet_alt_netcode --features ws_server_transport
+cargo test -p renetcode_alt -p renet_alt_netcode --features ring
+```
+
+## Changelog and releases
+
+- Add user-visible changes to `CHANGELOG.md`, marking breaking changes and
+  whether the wire format changed.
+- To release, update the crate versions and the versions of their path
+  dependencies, the root, WASM and fuzz lockfiles, the tag in the `README.md`
+  install snippet, and the changelog heading. Merge that as
+  `chore: release <version>`, then tag the merge commit `v<version>`.

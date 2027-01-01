@@ -1,12 +1,12 @@
-# Renet Steam
+# Renet Alt Steam
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
-Transport layer for the [renet_alt](https://github.com/GuillaumeDeconinck/renet_alt) crate using the steamworks-rs.
+Transport layer for the [renet_alt](https://github.com/GuillaumeDeconinck/renet_alt) crate using steamworks-rs.
 
 ## Usage
 
-This crate adds `SteamServerTransport` and `SteamClientTransport` to replace the default transport layer that comes with renet:
+This crate adds `SteamServerTransport` and `SteamClientTransport` to replace the default transport layer that comes with `renet_alt_netcode`:
 
 #### Server
 
@@ -16,7 +16,7 @@ let steam_client = Client::init_app(480).unwrap();
 steam_client.networking_utils().init_relay_network_access();
 
 // Create renet server
-let connection_config = ConnectionConfig::default();
+let connection_config = ConnectionConfig::test();
 let mut server: RenetServer = RenetServer::new(connection_config);
 
 // Create steam transport
@@ -64,8 +64,8 @@ let steam_client = Client::init_app(480).unwrap();
 steam_client.networking_utils().init_relay_network_access();
 
 // Create renet client
-let connection_config = ConnectionConfig::default();
-let mut client = RenetClient::new(connection_config);
+let connection_config = ConnectionConfig::test();
+let mut client = RenetClient::new(connection_config, false);
 
 // Create steam transport
 let server_steam_id = SteamId::from_raw(0); // Here goes the steam id of the host
@@ -91,15 +91,15 @@ loop {
 
 You can try the steam echo example with (steam needs to be running in the background):
 
-- server: `cargo run --example echo server`
-- client: `cargo run --example echo client [HOST_STEAM_ID]`
+- server: `cargo run -p renet_alt_steam --example echo_steam -- server`
+- client: `cargo run -p renet_alt_steam --example echo_steam -- client [HOST_STEAM_ID]`
 
 The HOST_STEAM_ID is printed in the console when the server starts.
 
 You can also run the echo example using steam lobbies.
 Only steam users connected to the lobby will be able to connect to the server. In the echo example, they will first try connect to the steam lobby and later to the renet server:
 
-- server: `cargo run --example echo server lobby`
-- client: `cargo run --example echo client [HOST_STEAM_ID] [LOBBY_ID]`
+- server: `cargo run -p renet_alt_steam --example echo_steam -- server lobby`
+- client: `cargo run -p renet_alt_steam --example echo_steam -- client [HOST_STEAM_ID] [LOBBY_ID]`
 
 The LOBBY_ID is printed in the console when the server starts.
