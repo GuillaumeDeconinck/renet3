@@ -25,10 +25,9 @@ licenses.
 - `renetcode_alt`: connection management, authentication, and packet protocol.
 - `renet_alt_netcode`: transport integration, including UDP, in-memory,
   WebSocket, and WebTransport sockets behind feature flags.
-- `renet_alt_setup`, `renet_alt_steam`, and `renet_alt_visualizer`: setup helpers,
-  Steam transport, and network metrics UI.
-- `examples` and `demo_chat`: examples and demos. The WASM
-  example is excluded from the root workspace and has its own target needs.
+- `renet_alt_setup` and `renet_alt_steam`: setup helpers and Steam transport.
+- `examples`: examples. The WASM example is excluded from the root workspace and
+  has its own target needs.
 
 ## Networking changes
 

@@ -323,7 +323,7 @@ loop {
 }
 ```
 
-## Demos
+## Examples
 
 You can check out the minimal [echo example](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_netcode/examples) for basic usage of the library. Usage, from the root of the repository:
 
@@ -336,27 +336,8 @@ The [load test](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_
 
 Or you can check out the cross-platform [echo example](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/examples/) that demonstrates a multi-platform setup.
 
-Or look at the chat demo for a more complex use of renet_alt:
-
-<details><summary>Chat Demo</summary>
-<br/>
-Simple chat application made with egui to demonstrate how you could handle errors, states transitions and client self hosting:
-<br/>
-<br/>
-
-[Chat Demo.webm](https://user-images.githubusercontent.com/35241085/180664911-0baf7b35-c9d4-43ff-b793-5955060adebc.webm)
-
-[Repository](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/demo_chat)
-</details>
-
 ## Plugins
 
 Check out [renet_alt_steam](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_steam) if you want to use the steam transport layer instead of the default one.
 
 Check out [renet_alt_setup](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_setup) if you plan to use the `netcode` transports. It greatly simplifies setting up servers and clients for production environments.
-
-## Visualizer
-
-Check out [renet_alt_visualizer](https://github.com/GuillaumeDeconinck/renet_alt/tree/main/renet_alt_visualizer) for an egui plugin to plot metrics data from renet clients and servers:
-
-https://user-images.githubusercontent.com/35241085/175834010-b1eafd77-7ea2-47dc-a915-a399099c7a99.mp4
