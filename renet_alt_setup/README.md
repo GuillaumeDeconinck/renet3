@@ -29,6 +29,10 @@ Websocket TLS requires a domain name in [`GameServerSetupConfig`] and the locati
 
 If using `ws-rustls`, the configured default rustls provider is used; AWS-LC is used when no default is installed.
 
+### WebSocket URLs
+
+WebSocket connect tokens and metadata contain URLs. They need the `ws_tokens` feature, which `ws_server_transport` and `ws_client_transport` enable, so that other builds do not depend on `url`. A backend that passes WebSocket metadata or tokens along without running a WebSocket transport has to enable `ws_tokens`.
+
 ### `tokio`
 
 A default `tokio` runtime is set up if a server needs webtransport or websockets. If you want to reuse that runtime for something else like a webserver, use `enfync::builtin::native::TokioHandle::adopt_or_default` to get a handle to it for spawning tokio tasks.

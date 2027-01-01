@@ -41,6 +41,8 @@ jobs:
           cargo test --locked -p renet_alt_netcode --features wt_server_transport
           cargo test --locked -p renet_alt_netcode --features ws_server_transport
           cargo test --locked -p renetcode_alt -p renet_alt_netcode --features ring
+          cargo test --locked -p renet_alt_setup
+          cargo test --locked -p renet_alt_setup --features ws_tokens
 
   # Unity players mostly use Windows, where UDP sockets report errors that Linux does not.
   test-windows:
@@ -209,6 +211,9 @@ jobs:
 
       - name: Check each web transport alone
         run: |
+          cargo check --locked -p renet_alt_setup --no-default-features --features ws_tokens
+          cargo check --locked -p renet_alt_setup --features ws_server_transport
+          cargo check --locked -p renet_alt_setup --features ws_client_transport --target wasm32-unknown-unknown
           for feature in wt_server_transport ws_server_transport; do
             cargo check --locked -p renet_alt_netcode --no-default-features --features "$feature"
           done

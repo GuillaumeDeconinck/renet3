@@ -17,7 +17,7 @@ rustdoc-args = ["-Zunstable-options", "--cfg", "docsrs"]
 log = { version = "0.4" }
 serde = { version = "1.0", features = ["derive"] }
 serde_with = { version = "3.25" }
-url = { version = "2.4", features = ["serde"] }
+url = { version = "2.4", features = ["serde"], optional = true }
 
 renet_alt = { path = "../renet_alt", version = "2.0.0-beta.3", default-features = false }
 renet_alt_netcode = { path = "../renet_alt_netcode", version = "2.0.0-beta.3", optional = true, default-features = false, features = [
@@ -60,6 +60,10 @@ server_full = [
 ]
 
 
+# WebSocket connect tokens and metadata, which contain URLs. Enabled by the WebSocket transports. A backend that handles them
+# without running a WebSocket transport can enable it alone.
+ws_tokens = ["dep:url"]
+
 # Re-exports of renet_alt_netcode features
 netcode = ["dep:renet_alt_netcode"]
 ring = ["netcode", "renet_alt_netcode/ring"]
@@ -74,11 +78,16 @@ wt_server_transport = [
 wt_client_transport = ["netcode", "renet_alt_netcode/wt_client_transport"]
 ws_server_transport = [
   "netcode",
+  "ws_tokens",
   "renet_alt_netcode/ws_server_transport",
   "dep:enfync",
   "enfync/builtin",
 ]
-ws_client_transport = ["netcode", "renet_alt_netcode/ws_client_transport"]
+ws_client_transport = [
+  "netcode",
+  "ws_tokens",
+  "renet_alt_netcode/ws_client_transport",
+]
 
 # Enables extracting websocket certs from file using native-tls. See GameServerSetupConfig.
 ws-native-tls = ["renet_alt_netcode/ws-native-tls", "dep:tokio-native-tls"]

@@ -40,6 +40,7 @@ pub enum ServerConnectToken {
         cert_hashes: Vec<ServerCertHash>,
     },
     /// WebSocket
+    #[cfg(feature = "ws_tokens")]
     WasmWs {
         /// A renet_alt [`ConnectToken`].
         #[serde_as(as = "Bytes")]
@@ -76,6 +77,14 @@ mod tests {
             panic!("unexpected token type");
         };
         assert_eq!(token, [0, 1, 255]);
+    }
+
+    #[cfg(feature = "ws_tokens")]
+    #[test]
+    fn websocket_token_json_representation() {
+        let json = r#"{"WasmWs":{"token":[0,1,255],"url":"wss://example.com/"}}"#;
+        let token: ServerConnectToken = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&token).unwrap(), json);
     }
 }
 

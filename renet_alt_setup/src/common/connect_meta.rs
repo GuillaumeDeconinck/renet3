@@ -140,6 +140,7 @@ impl ConnectMetaWasmWt {
 //-------------------------------------------------------------------------------------------------------------------
 
 /// Metadata required to generate connect tokens for wasm-target websocket clients.
+#[cfg(feature = "ws_tokens")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectMetaWasmWs {
     pub server_config: GameServerSetupConfig,
@@ -149,6 +150,7 @@ pub struct ConnectMetaWasmWs {
     pub url: url::Url,
 }
 
+#[cfg(feature = "ws_tokens")]
 impl ConnectMetaWasmWs {
     /// Generates a new connect token for a wasm websocket client.
     pub fn new_connect_token(&self, current_time: Duration, client_id: u64) -> Result<ServerConnectToken, String> {
@@ -171,6 +173,22 @@ impl ConnectMetaWasmWs {
             token,
             url: self.url.clone(),
         })
+    }
+}
+
+/// Stands in for the websocket metadata without the `ws_tokens` feature.
+///
+/// It has no values, so [`ConnectMetas`] keeps the same serialized form, and deserializing websocket metadata fails instead of
+/// dropping it.
+#[cfg(not(feature = "ws_tokens"))]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ConnectMetaWasmWs {}
+
+#[cfg(not(feature = "ws_tokens"))]
+impl ConnectMetaWasmWs {
+    /// Generates a new connect token for a wasm websocket client.
+    pub fn new_connect_token(&self, _current_time: Duration, _client_id: u64) -> Result<ServerConnectToken, String> {
+        match *self {}
     }
 }
 
@@ -225,3 +243,17 @@ impl ConnectMetas {
 }
 
 //-------------------------------------------------------------------------------------------------------------------
+
+//-------------------------------------------------------------------------------------------------------------------
+
+#[cfg(all(test, not(feature = "ws_tokens")))]
+mod tests {
+    use super::ConnectMetas;
+
+    #[test]
+    fn websocket_metadata_is_rejected_without_ws_tokens() {
+        let metas: ConnectMetas = serde_json::from_str(r#"{"native":null,"wasm_wt":null,"wasm_ws":null}"#).unwrap();
+        assert!(metas.wasm_ws.is_none());
+        assert!(serde_json::from_str::<ConnectMetas>(r#"{"native":null,"wasm_wt":null,"wasm_ws":{}}"#).is_err());
+    }
+}
