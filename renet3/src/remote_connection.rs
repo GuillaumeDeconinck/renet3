@@ -4,6 +4,7 @@ use crate::channel::{ChannelConfig, DefaultChannel, SendType};
 use crate::connection_stats::ConnectionStats;
 use crate::error::{ChannelError, DisconnectReason};
 use crate::packet::{AckRanges, AckRangesIterator, Packet, PacketPartialDeser, Payload, SLICE_SIZE, SerializationError};
+use crate::resend_timer::ResendTimer;
 use crate::zero_reinit_buffer;
 use bytes::Bytes;
 use octets::OctetsMut;
@@ -224,6 +225,7 @@ pub struct RenetClient {
     stats: ConnectionStats,
     connection_status: RenetConnectionStatus,
     rtt: f64,
+    resend_timer: ResendTimer,
     // ------ Scratch space -------
     // Cleared before use
     u64_scratch: Vec<u64>,
@@ -370,6 +372,7 @@ impl RenetClient {
             receive_channels,
             stats: ConnectionStats::new(),
             rtt: 0.0,
+            resend_timer: ResendTimer::default(),
             connection_status: RenetConnectionStatus::Connecting,
             u64_scratch: Vec::new(),
             payloads_ser: Vec::new(),
@@ -561,6 +564,7 @@ impl RenetClient {
     pub fn update(&mut self, duration: Duration) {
         self.current_time += duration;
         self.stats.update(self.current_time);
+        self.resend_timer.update(duration);
 
         for unreliable_channel in self.receive_channels.iter_mut() {
             let ReceiveChannel::Unreliable(unreliable_channel) = unreliable_channel else {
@@ -905,6 +909,7 @@ impl RenetClient {
                     let SendChannel::Reliable(channel) = self.send_channels.get_mut(*channel_id as usize).unwrap() else {
                         panic!("Packet to send has invalid channel {channel_id}");
                     };
+                    channel.set_ack_delay(self.resend_timer.delay());
                     for packet in channel.get_packets_to_send(&mut self.packet_sequence, &mut available_bytes, self.current_time) {
                         let add_acks = if acks_count_sent < message_max_acks { Some(None) } else { None };
                         if consume_packet_fn(packet, add_acks)? {
@@ -1032,6 +1037,13 @@ impl RenetClient {
         let rtt_delay_ms = ack_ranges.rtt_delay_ms;
         if let Some(rtt_delay_ms) = rtt_delay_ms {
             update_rtt_fn(self.sent_packets.get(self.u64_scratch.last().unwrap()).unwrap(), rtt_delay_ms);
+        }
+
+        // Older packets may have been received much earlier, if the previous acks were lost.
+        if let Some(sent_packet) = self.u64_scratch.last().and_then(|sequence| self.sent_packets.get(sequence)) {
+            let round_trip = self.current_time - sent_packet.sent_at;
+            let delay = Duration::from_millis(rtt_delay_ms.unwrap_or_default());
+            self.resend_timer.add_round_trip(round_trip.saturating_sub(delay));
         }
 
         for packet_sequence in self.u64_scratch.iter() {

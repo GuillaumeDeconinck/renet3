@@ -28,9 +28,18 @@ pub enum SendType {
         ordered_reliable_substrate: bool,
     },
     /// Messages are guaranteed to be received and in the same order they were sent.
-    ReliableOrdered { resend_time: Duration },
+    ReliableOrdered {
+        /// Delay before a message is resent, until the round trip time is measured.
+        ///
+        /// Afterwards a message is resent once its ack is late for the measured round trip. The delay then doubles with each
+        /// resend, up to this value or the delay of the first resend, whichever is longer.
+        resend_time: Duration,
+    },
     /// Messages are guaranteed to be received but may be in an different order that they were sent.
-    ReliableUnordered { resend_time: Duration },
+    ReliableUnordered {
+        /// See [`Self::ReliableOrdered`].
+        resend_time: Duration,
+    },
 }
 
 /// Configuration of a channel for a server or client

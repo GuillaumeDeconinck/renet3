@@ -5,6 +5,7 @@ mod connection_stats;
 mod error;
 mod packet;
 mod remote_connection;
+mod resend_timer;
 mod server;
 
 pub use channel::{ChannelConfig, DefaultChannel, SendType};
