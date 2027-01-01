@@ -1142,6 +1142,7 @@ impl RenetClient {
                 // New sequence is before this range and not extensible to it
                 // Add new range to the left
                 self.pending_acks.insert(index, sequence..sequence + 1);
+                self.limit_pending_ack_ranges();
                 return;
             }
         }
@@ -1149,7 +1150,11 @@ impl RenetClient {
         // New sequence was not before or adjacent to any range
         // Add new range with only this sequence at the end
         self.pending_acks.push(sequence..sequence + 1);
+        self.limit_pending_ack_ranges();
+    }
 
+    /// Removes the oldest range if there are more than can be serialized.
+    fn limit_pending_ack_ranges(&mut self) {
         if self.pending_acks.len() as u64 > MAX_ACK_RANGES {
             self.pending_acks.remove(0);
         }
@@ -1655,5 +1660,23 @@ mod tests {
                 Some(DisconnectReason::ReceiveChannelError { channel_id, error })
             );
         }
+    }
+
+    /// Packets that arrive late add a range between the existing ones, which must not exceed the limit either. Otherwise
+    /// serializing the acks fails, and the connection is closed.
+    #[test]
+    fn late_packet_does_not_exceed_ack_range_limit() {
+        let mut connection = RenetClient::new(ConnectionConfig::test(), false);
+        connection.set_connected();
+        for i in 1..=MAX_ACK_RANGES {
+            connection.add_pending_ack(i * 10);
+        }
+        assert_eq!(connection.pending_acks.len() as u64, MAX_ACK_RANGES);
+
+        connection.add_pending_ack(15);
+
+        assert!(!connection.get_packets_to_send().is_empty());
+        assert_eq!(connection.disconnect_reason(), None);
+        assert!(connection.pending_acks.len() as u64 <= MAX_ACK_RANGES);
     }
 }

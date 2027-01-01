@@ -117,3 +117,62 @@ fn a_sequence_number_near_the_maximum() {
         ServerResult::Error { .. }
     ));
 }
+
+/// 2 again, on a socket that does its own encryption. Its packets only end with the protocol id, and fewer than 16 bytes
+/// remain after the sequence number. Panics in any build.
+fn short_unencrypted_packet() -> [u8; 18] {
+    let mut packet = [0u8; 18];
+    packet[0] = 0x85; // payload (5) with 8 bytes of sequence number
+    packet[1..9].copy_from_slice(&1000u64.to_le_bytes());
+    packet[10..].copy_from_slice(&PROTOCOL_ID.to_le_bytes());
+    packet
+}
+
+fn unencrypted_server_and_pending_client() -> (NetcodeServer, NetcodeClient) {
+    let mut socket = ServerSocketConfig::new(vec!["127.0.0.1:5000".parse().unwrap()]);
+    socket.needs_encryption = false;
+    let mut server = NetcodeServer::new(ServerConfig {
+        current_time: Duration::ZERO,
+        max_token_lifetime: 30,
+        max_clients: 16,
+        protocol_id: PROTOCOL_ID,
+        sockets: vec![socket],
+        authentication: ServerAuthentication::Secure { private_key: *KEY },
+    });
+    let mut client = new_client(&server).set_encryption_policy(false);
+    let (request, _) = client.generate_ping().unwrap();
+    match server.process_packet(0, client_addr(), request) {
+        ServerResult::ConnectionAccepted { payload, .. } => client.process_packet(payload),
+        other => panic!("expected ConnectionAccepted, got {other:?}"),
+    };
+    (server, client)
+}
+
+#[test]
+fn a_short_unencrypted_packet_during_the_handshake() {
+    let (mut server, _client) = unencrypted_server_and_pending_client();
+    assert!(matches!(
+        server.process_packet(0, client_addr(), &mut short_unencrypted_packet()),
+        ServerResult::Error { .. }
+    ));
+}
+
+#[test]
+fn a_short_unencrypted_packet_from_a_connected_client() {
+    let (mut server, mut client) = unencrypted_server_and_pending_client();
+    let (response, _) = client.generate_ping().unwrap();
+    assert!(matches!(
+        server.process_packet(0, client_addr(), response),
+        ServerResult::ClientConnected { .. }
+    ));
+    assert!(matches!(
+        server.process_packet(0, client_addr(), &mut short_unencrypted_packet()),
+        ServerResult::Error { .. }
+    ));
+}
+
+#[test]
+fn a_short_unencrypted_packet_sent_to_a_client() {
+    let (_server, mut client) = unencrypted_server_and_pending_client();
+    assert!(client.process_packet(&mut short_unencrypted_packet()).is_none());
+}

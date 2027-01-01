@@ -799,6 +799,13 @@ impl NetcodeServer {
                     token_sequence,
                 } => {
                     let challenge_token = ChallengeToken::decode(token_data, token_sequence, &self.challenge_key)?;
+                    if challenge_token.client_id != pending.client_id || challenge_token.user_data != pending.user_data {
+                        log::debug!(
+                            "Ignored connection response for Client {}, its challenge was sent to another connection.",
+                            pending.client_id
+                        );
+                        return Ok(ServerResult::None);
+                    }
                     let mut pending = self.pending_clients.remove(&(socket_id, addr)).unwrap();
                     if find_client_slot_by_id(&self.clients, challenge_token.client_id).is_some() {
                         log::debug!(
@@ -831,7 +838,6 @@ impl NetcodeServer {
                         }
                         Some(client_index) => {
                             pending.state = ConnectionState::Connected;
-                            pending.user_data = challenge_token.user_data;
                             pending.last_packet_send_time = self.current_time;
 
                             let packet = Packet::KeepAlive {
@@ -1596,5 +1602,77 @@ mod tests {
             server.find_or_add_connect_token_entry(&connect_token),
             AddTokenResult::HasEntryOtherAddr
         );
+    }
+
+    /// Sends the challenge that `donor` received as the response of the client pending at `addr`.
+    ///
+    /// Returns whether the server accepted the connection.
+    fn respond_with_challenge_of(server: &mut NetcodeServer, donor: &mut NetcodeClient, donor_addr: SocketAddr, addr: SocketAddr) -> bool {
+        donor.update(Duration::ZERO);
+        let (response, _) = donor.generate_ping().unwrap();
+        let donor_key = server.pending_clients[&(0, donor_addr)].receive_key;
+        let (sequence, packet) = Packet::decode(response, TEST_PROTOCOL_ID, Some(&donor_key), None, true).unwrap();
+        assert!(matches!(packet, Packet::Response { .. }));
+
+        // A client knows its own keys, so it can encrypt any packet for its own connection.
+        let key = server.pending_clients[&(0, addr)].receive_key;
+        let mut buffer = [0; NETCODE_MAX_PACKET_BYTES];
+        let len = packet.encode(&mut buffer, TEST_PROTOCOL_ID, Some((sequence, &key)), true).unwrap();
+        matches!(
+            server.process_packet(0, addr, &mut buffer[..len]),
+            ServerResult::ClientConnected { .. }
+        )
+    }
+
+    /// The challenge contains the user data, so the client would get the user data of another connect token.
+    #[test]
+    fn rejects_response_with_challenge_of_another_client() {
+        let mut server = new_server(3);
+        let donor_addr = "127.0.0.1:3001".parse().unwrap();
+        let addr = "127.0.0.1:3002".parse().unwrap();
+        let mut donor = pending_test_client(&mut server, 301, donor_addr);
+        let _client = pending_test_client(&mut server, 302, addr);
+
+        assert!(!respond_with_challenge_of(&mut server, &mut donor, donor_addr, addr));
+        assert!(!server.is_client_connected(302));
+    }
+
+    /// Connect tokens of the same client can have different user data.
+    #[test]
+    fn rejects_response_with_challenge_of_another_connect_token() {
+        let mut server = new_server(3);
+        let donor_addr = "127.0.0.1:3001".parse().unwrap();
+        let addr = "127.0.0.1:3002".parse().unwrap();
+        let mut donor = pending_test_client(&mut server, 303, donor_addr);
+        let mut client = pending_test_client(&mut server, 303, addr);
+
+        assert!(!respond_with_challenge_of(&mut server, &mut donor, donor_addr, addr));
+
+        // The client can still connect with its own challenge.
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        assert!(matches!(
+            server.process_packet(0, addr, response),
+            ServerResult::ClientConnected { client_id: 303, .. }
+        ));
+    }
+
+    #[test]
+    fn challenge_of_another_client_does_not_connect_a_client_id_twice() {
+        let mut server = new_server(3);
+        let addrs: [SocketAddr; 3] = [3001, 3002, 3003].map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+        let mut donor = pending_test_client(&mut server, 401, addrs[0]);
+        let mut client = pending_test_client(&mut server, 402, addrs[1]);
+        let _same_id = pending_test_client(&mut server, 402, addrs[2]);
+
+        client.update(Duration::ZERO);
+        let (response, _) = client.generate_ping().unwrap();
+        assert!(matches!(
+            server.process_packet(0, addrs[1], response),
+            ServerResult::ClientConnected { client_id: 402, .. }
+        ));
+
+        respond_with_challenge_of(&mut server, &mut donor, addrs[0], addrs[2]);
+        assert_eq!(server.clients_id(), vec![402]);
     }
 }

@@ -1,5 +1,6 @@
 use bytes::Bytes;
-use renet3::{ConnectionConfig, DefaultChannel, DisconnectReason, RenetClient, RenetServer, ServerEvent};
+use renet3::{ChannelConfig, ConnectionConfig, DefaultChannel, DisconnectReason, RenetClient, RenetServer, SendType, ServerEvent};
+use std::time::Duration;
 
 pub fn init_log() {
     let _ = env_logger::builder().is_test(true).try_init();
@@ -99,4 +100,24 @@ fn test_local_client() {
                 reason: DisconnectReason::DisconnectedByClient
             }
     );
+}
+
+#[test]
+fn test_local_client_with_different_client_and_server_channels() {
+    let channel = |channel_id| ChannelConfig {
+        channel_id,
+        max_memory_usage_bytes: 1024,
+        send_type: SendType::ReliableOrdered {
+            resend_time: Duration::from_millis(300),
+        },
+    };
+    let mut server = RenetServer::new(ConnectionConfig::from_channels(vec![channel(0)], vec![channel(1)]));
+    let mut client = server.new_local_client(0);
+
+    client.send_message(1, "from client");
+    server.send_message(0, 0, "from server");
+    server.process_local_client(0, &mut client).unwrap();
+
+    assert_eq!(server.receive_message(0, 1).unwrap(), "from client");
+    assert_eq!(client.receive_message(0).unwrap(), "from server");
 }

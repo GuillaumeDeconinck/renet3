@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::{error::ChannelError, packet::SLICE_SIZE, zero_reinit_buffer};
+use crate::{error::ChannelError, packet::SLICE_SIZE};
 
 #[derive(Debug, Clone)]
 pub struct SliceConstructor {
@@ -14,15 +14,13 @@ pub struct SliceConstructor {
 impl SliceConstructor {
     pub fn new(message_id: u64, num_slices: usize, cache: &mut SliceConstructorCache) -> Self {
         let mut received = cache.received.pop().unwrap_or_default();
-        let mut sliced_data = cache.sliced_data.pop().unwrap_or_default();
         received.resize(num_slices, false);
-        zero_reinit_buffer(&mut sliced_data, num_slices * SLICE_SIZE);
         SliceConstructor {
             message_id,
             num_slices,
             num_received_slices: 0,
             received,
-            sliced_data,
+            sliced_data: vec![0; num_slices * SLICE_SIZE],
         }
     }
 
@@ -73,7 +71,12 @@ impl SliceConstructor {
 
         if self.num_received_slices == self.num_slices {
             log::trace!("Received all slices for message {}.", self.message_id);
-            let payload = std::mem::take(&mut self.sliced_data);
+            let mut payload = std::mem::take(&mut self.sliced_data);
+            if payload.len() < payload.capacity() / 2 {
+                // Only the message size is counted in the memory usage of the channel. This only happens for messages that
+                // did not need to be sliced.
+                payload.shrink_to_fit();
+            }
             return Ok(Some(payload.into()));
         }
 
@@ -81,19 +84,22 @@ impl SliceConstructor {
     }
 }
 
+/// Reuses small allocations. Message buffers are not reused, since they are given to the received message, or would use
+/// memory that is not counted in the memory usage of the channel.
 #[derive(Debug, Default)]
 pub struct SliceConstructorCache {
     received: Vec<Vec<bool>>,
-    sliced_data: Vec<Vec<u8>>,
 }
 
 impl SliceConstructorCache {
+    const MAX_CACHED: usize = 16;
+
     pub fn try_recover(&mut self, maybe_old: Option<SliceConstructor>) {
         let Some(mut old) = maybe_old else { return };
-        old.received.clear();
-        old.sliced_data.clear();
-        self.received.push(old.received);
-        self.sliced_data.push(old.sliced_data);
+        if self.received.len() < Self::MAX_CACHED {
+            old.received.clear();
+            self.received.push(old.received);
+        }
     }
 }
 
