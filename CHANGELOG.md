@@ -1,6 +1,8 @@
 # CHANGELOG
 
-## Unreleased
+## 2.0.0-beta.2 - 01/01/27
+
+The wire format is the same as in 2.0.0-beta.1, so clients and servers can be updated separately.
 
 ### Additions
 
