@@ -1983,7 +1983,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "renet_alt"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 dependencies = [
  "bytes",
  "env_logger",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "renet_alt_netcode"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2034,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "renet_alt_setup"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 dependencies = [
  "enfync",
  "getrandom 0.4.4",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "renet_alt_steam"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 dependencies = [
  "env_logger",
  "log",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "renetcode_alt"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 dependencies = [
  "chacha20",
  "chacha20poly1305",

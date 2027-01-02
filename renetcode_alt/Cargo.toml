@@ -1,6 +1,6 @@
 [package]
 name = "renetcode_alt"
-version = "2.0.0-beta.4"
+version = "2.0.0"
 description = "Server/Client network protocol library for multiplayer games"
 keywords = ["gamedev", "networking", "cryptography"]
 repository = "https://github.com/GuillaumeDeconinck/renet_alt"

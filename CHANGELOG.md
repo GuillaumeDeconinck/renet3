@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2.0.0 - 01/02/27
+
+No code changes since 2.0.0-beta.4, and the wire format is the same. The changes since Renet2 1.0.2 are listed in the beta entries below.
+
 ## 2.0.0-beta.4 - 01/01/27
 
 The wire format is the same as in 2.0.0-beta.3, so clients and servers can be updated separately.
