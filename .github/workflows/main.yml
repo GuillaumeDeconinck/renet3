@@ -122,7 +122,7 @@ jobs:
         run: cargo check --locked --target wasm32-unknown-unknown
 
   # Fuzzes each target briefly, to find crashes that a change introduces.
-  # Only on main, because it is slow. A skipped job still counts as passed if it is a required check.
+  # Only on main, because it is slow.
   fuzz:
     name: Fuzz
     if: github.event_name == 'push'
